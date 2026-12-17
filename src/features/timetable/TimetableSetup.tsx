@@ -106,6 +106,7 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
   const editorRef = useRef<HTMLDivElement>(null)
   const columnsRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<DragSession | null>(null)
+  const captureTargetRef = useRef<HTMLElement | null>(null)
   const draggedClickRef = useRef(false)
   const gridHeight = (LAST_HOUR - FIRST_HOUR) * PIXELS_PER_HOUR
 
@@ -122,7 +123,14 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
       dayIndex: Math.max(0, days.findIndex((day) => day.value === session.day)),
       moved: false,
     }
-    editorRef.current?.setPointerCapture(event.pointerId)
+    // Keep pointer capture on the element that received pointerdown. Capturing
+    // on the scroll wrapper changes the synthesized click target to that
+    // wrapper, so the class block never receives its click on desktop.
+    const captureTarget = event.currentTarget as HTMLElement
+    if (captureTarget.setPointerCapture) {
+      captureTarget.setPointerCapture(event.pointerId)
+      captureTargetRef.current = captureTarget
+    }
   }
 
   function moveDrag(event: ReactPointerEvent<HTMLDivElement>) {
@@ -159,7 +167,9 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
   function finishDrag(event: ReactPointerEvent<HTMLDivElement>) {
     const didMove = dragRef.current?.moved ?? false
     dragRef.current = null
-    if (editorRef.current?.hasPointerCapture(event.pointerId)) editorRef.current.releasePointerCapture(event.pointerId)
+    const captureTarget = captureTargetRef.current
+    if (captureTarget?.hasPointerCapture(event.pointerId)) captureTarget.releasePointerCapture(event.pointerId)
+    captureTargetRef.current = null
     if (didMove) window.setTimeout(() => { draggedClickRef.current = false }, 0)
   }
 

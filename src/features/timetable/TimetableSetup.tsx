@@ -238,6 +238,110 @@ function parseEditorTime(value: string, format: TimeFormat, period: 'AM' | 'PM')
   return `${hour24.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`
 }
 
+function timeDigits(value: string) { return value.replace(/\D/g, '').padEnd(4, '0').slice(0, 4).split('') }
+
+function validTimeDigits(digits: string[], format: TimeFormat) {
+  const hour = Number(`${digits[0]}${digits[1]}`)
+  const minute = Number(`${digits[2]}${digits[3]}`)
+  return (format === '24h' ? hour >= 0 && hour <= 23 : hour >= 1 && hour <= 12) && minute >= 0 && minute <= 59
+}
+
+function allowedTimeDigit(index: number, digit: string, current: string[], format: TimeFormat) {
+  const value = Number(digit)
+  if (index === 0 && value > (format === '24h' ? 2 : 1)) return false
+  if (index === 1) {
+    const first = Number(current[0])
+    if (format === '24h' && first === 2 && value > 3) return false
+    if (format === '12h' && (first === 0 ? value < 1 : value > 2)) return false
+  }
+  if (index === 2 && value > 5) return false
+  const next = [...current]
+  next[index] = digit
+  return validTimeDigits(next, format)
+}
+
+function FixedTimeInput({ value, format, label, onChange }: { value: string; format: TimeFormat; label: string; onChange: (value: string) => void }) {
+  const refs = useRef<Array<HTMLInputElement | null>>([])
+  const digits = timeDigits(value)
+
+  function focusDigit(index: number) {
+    const input = refs.current[index]
+    input?.focus()
+    input?.select()
+  }
+
+  function commit(next: string[], cursor: number) {
+    onChange(`${next[0]}${next[1]}:${next[2]}${next[3]}`)
+    focusDigit(cursor)
+  }
+
+  function replaceDigit(index: number, digit: string) {
+    if (!/^\d$/.test(digit) || !allowedTimeDigit(index, digit, digits, format)) return
+    const next = [...digits]
+    next[index] = digit
+    commit(next, Math.min(index + 1, 3))
+  }
+
+  function clearDigit(index: number, moveBack: boolean) {
+    let target = index
+    const next = [...digits]
+    if (moveBack && next[target] === '0' && target > 0) target -= 1
+    next[target] = '0'
+    if (!validTimeDigits(next, format) && format === '12h' && next[0] === '0' && next[1] === '0') next[1] = '1'
+    if (!validTimeDigits(next, format)) {
+      focusDigit(moveBack ? Math.max(0, index - 1) : index)
+      return
+    }
+    commit(next, moveBack ? target : index)
+  }
+
+  function handleKeyDown(index: number, event: React.KeyboardEvent<HTMLInputElement>) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      const cleared = format === '24h' ? ['0', '0', '0', '0'] : ['0', '1', '0', '0']
+      commit(cleared, 0)
+      return
+    }
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+      event.preventDefault()
+      clearDigit(index, event.key === 'Backspace')
+      return
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      focusDigit(Math.max(0, Math.min(3, index + (event.key === 'ArrowLeft' ? -1 : 1))))
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      focusDigit(event.key === 'Home' ? 0 : 3)
+    }
+  }
+
+  function handlePaste(index: number, event: React.ClipboardEvent<HTMLInputElement>) {
+    event.preventDefault()
+    const pastedDigits = event.clipboardData.getData('text').replace(/\D/g, '')
+    if (!pastedDigits) return
+    if (index === 0 && pastedDigits.length >= 4) {
+      const pasted = pastedDigits.slice(0, 4).split('')
+      if (pasted.every((digit, digitIndex) => allowedTimeDigit(digitIndex, digit, pasted, format))) commit(pasted, 3)
+      return
+    }
+    const next = [...digits]
+    let cursor = index
+    for (const digit of pastedDigits) {
+      if (cursor > 3) break
+      if (allowedTimeDigit(cursor, digit, next, format)) next[cursor] = digit
+      cursor += 1
+    }
+    commit(next, Math.min(cursor, 3))
+  }
+
+  return <div className="time-digit-group" role="group" aria-label={`${label} time in ${format === '24h' ? '24-hour' : '12-hour'} format`}>
+    {digits.slice(0, 2).map((digit, index) => <input key={`${label}-hour-${index}`} ref={(element) => { refs.current[index] = element }} className="time-digit-slot" aria-label={`${label} hour digit ${index + 1}`} inputMode="numeric" maxLength={1} value={digit} onFocus={(event) => event.currentTarget.select()} onChange={(event) => replaceDigit(index, event.target.value.slice(-1))} onKeyDown={(event) => handleKeyDown(index, event)} onPaste={(event) => handlePaste(index, event)}/>) }
+    <span className="time-digit-colon" aria-hidden="true">:</span>
+    {digits.slice(2, 4).map((digit, offset) => { const index = offset + 2; return <input key={`${label}-minute-${index}`} ref={(element) => { refs.current[index] = element }} className="time-digit-slot" aria-label={`${label} minute digit ${offset + 1}`} inputMode="numeric" maxLength={1} value={digit} onFocus={(event) => event.currentTarget.select()} onChange={(event) => replaceDigit(index, event.target.value.slice(-1))} onKeyDown={(event) => handleKeyDown(index, event)} onPaste={(event) => handlePaste(index, event)}/> })}
+  </div>
+}
+
 function PencilIcon() {
   return <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m10.8 2.2 3 3L5.2 13.8l-3.5.7.7-3.5z"/><path d="m9.4 3.6 3 3"/></svg>
 }
@@ -338,8 +442,8 @@ function SessionEditPopup({ session, anchor, onClose, onPatch, onRemove }: { ses
       {fieldRow('type', 'Type', displayClassType(session.type), <select value={type} aria-label="Class type" onChange={(event) => setType(event.target.value)}>{['TD', 'TP', 'Cours'].map((item) => <option key={item} value={item}>{item}</option>)}</select>)}
       {fieldRow('time', 'Time', `${session.start} – ${session.end}`, <div className="class-time-editor">
         <div className="time-format-toggle" aria-label="Time format"><button type="button" className={timeDraft.format === '24h' ? 'selected' : ''} aria-pressed={timeDraft.format === '24h'} onClick={() => switchTimeFormat('24h')}>24-hour</button><button type="button" className={timeDraft.format === '12h' ? 'selected' : ''} aria-pressed={timeDraft.format === '12h'} onClick={() => switchTimeFormat('12h')}>12-hour</button></div>
-        <div className="time-pair"><label>Start<input inputMode="numeric" maxLength={5} placeholder="09:00" value={timeDraft.start} aria-label="Start time, HH colon mm" onChange={(event) => { setTimeDraft({ ...timeDraft, start: event.target.value }); setError('') }}/>{timeDraft.format === '12h' && <select aria-label="Start AM or PM" value={timeDraft.startPeriod} onChange={(event) => setTimeDraft({ ...timeDraft, startPeriod: event.target.value as 'AM' | 'PM' })}><option>AM</option><option>PM</option></select>}</label>
-          <label>End<input inputMode="numeric" maxLength={5} placeholder="10:00" value={timeDraft.end} aria-label="End time, HH colon mm" onChange={(event) => { setTimeDraft({ ...timeDraft, end: event.target.value }); setError('') }}/>{timeDraft.format === '12h' && <select aria-label="End AM or PM" value={timeDraft.endPeriod} onChange={(event) => setTimeDraft({ ...timeDraft, endPeriod: event.target.value as 'AM' | 'PM' })}><option>AM</option><option>PM</option></select>}</label></div>
+        <div className="time-pair"><label>Start<div className="time-entry-control"><FixedTimeInput label="Start" value={timeDraft.start} format={timeDraft.format} onChange={(start) => { setTimeDraft({ ...timeDraft, start }); setError('') }}/>{timeDraft.format === '12h' && <select aria-label="Start AM or PM" value={timeDraft.startPeriod} onChange={(event) => setTimeDraft({ ...timeDraft, startPeriod: event.target.value as 'AM' | 'PM' })}><option>AM</option><option>PM</option></select>}</div></label>
+          <label>End<div className="time-entry-control"><FixedTimeInput label="End" value={timeDraft.end} format={timeDraft.format} onChange={(end) => { setTimeDraft({ ...timeDraft, end }); setError('') }}/>{timeDraft.format === '12h' && <select aria-label="End AM or PM" value={timeDraft.endPeriod} onChange={(event) => setTimeDraft({ ...timeDraft, endPeriod: event.target.value as 'AM' | 'PM' })}><option>AM</option><option>PM</option></select>}</div></label></div>
         {error && editing === 'time' && <span className="class-edit-error" role="alert">{error}</span>}
       </div>)}
     </div>

@@ -408,7 +408,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .time-format-toggle button.selected { background: var(--identity-off-white); color: var(--identity-black); }
 .time-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .time-pair label { display: grid; min-width: 0; gap: 4px; color: var(--identity-gray); font-size: 9px; font-weight: 600; }
-.time-pair label input { font-variant-numeric: tabular-nums; }
+.time-entry-control { display: flex; min-width: 0; align-items: center; gap: 5px; }
+.time-entry-control > select { width: 62px; flex: 0 0 62px; }
+.time-digit-group { display: flex; min-width: 0; height: 36px; align-items: center; gap: 0; padding: 0 5px; border: 1px solid var(--identity-line-strong); border-radius: 10px; background: var(--identity-black); }
+.time-digit-slot { width: 15px !important; min-width: 15px !important; height: 32px !important; padding: 0 !important; border: 0 !important; border-radius: 4px !important; outline: 0; background: transparent !important; color: var(--identity-white); font-size: 12px !important; font-variant-numeric: tabular-nums; text-align: center; }
+.time-digit-slot:focus-visible { outline: 1px solid var(--identity-white); outline-offset: -2px; }
+.time-digit-colon { width: 8px; flex: 0 0 8px; color: var(--identity-white); font-size: 12px; font-weight: 650; text-align: center; user-select: none; }
 .time-pair label select { height: 30px; padding-inline: 5px; }
 .class-edit-error { display: block; margin: 5px 0 0; color: var(--identity-white); font-size: 10px; font-weight: 600; line-height: 1.4; }
 .class-edit-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 13px; }
@@ -419,4 +424,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .class-edit-popover { padding: 14px; border-radius: 18px; }
   .class-edit-field { min-height: 61px; }
   .class-edit-value { font-size: 12px; }
+  .time-entry-control { gap: 4px; }
+  .time-entry-control > select { width: 58px; flex-basis: 58px; }
+  .time-digit-group { padding-inline: 3px; }
+  .time-digit-slot { width: 14px !important; min-width: 14px !important; }
 }

@@ -90,6 +90,7 @@ export const documents: StudyDocument[] = [
 ]
 
 export type TimetableSession = {
+  title?: string
   day: string
   date: string
   start: string

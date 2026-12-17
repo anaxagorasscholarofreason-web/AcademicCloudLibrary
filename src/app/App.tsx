@@ -82,7 +82,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
         </nav>
         <div className="sidebar-label modules-label">YOUR MODULES</div>
         <nav className="module-nav" aria-label="Your modules">
-          {getWorkspaceModules().slice(0, 6).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot" style={{ background: module.accent }}/><span>{module.name}</span></NavLink>)}
+          {getWorkspaceModules().slice(0, 6).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot"/><span>{module.name}</span></NavLink>)}
         </nav>
         <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> Prototype mode</div><div className="profile"><span className="avatar">AM</span><span><b>Alex Morgan</b><small>Student account</small></span><span className="profile-more">···</span></div></div>
       </aside>
@@ -112,10 +112,9 @@ function SectionHeading({ eyebrow, title, description, action }: { eyebrow?: str
 
 function ModuleCard({ module }: { module: Module }) {
   const count = getDocumentsForModule(module.id).length
-  return <Link to={`/module/${module.id}`} className="module-card" style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}>
+  return <Link to={`/module/${module.id}`} className="module-card">
     <div className="module-card-top"><span className="module-symbol">{module.symbol}</span><span className="card-arrow"><Icon name="arrow" size={16}/></span></div>
     <div className="module-card-copy"><span className="module-code">{module.short}</span><h3>{module.name}</h3><p>{count} documents <span>·</span> {module.sections.length} sections</p></div>
-    <div className="module-progress"><span style={{ width: `${35 + count * 7}%` }}/></div>
   </Link>
 }
 
@@ -151,7 +150,7 @@ function LibraryPage() {
 
 function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
   const symbol = folder.kind === 'chapter' ? '▤' : folder.kind === 'series' ? '≋' : '⌁'
-  return <Link className="folder-card" to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-icon" style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}>{symbol}</span><span className="folder-copy"><b>{folder.label}</b><small>{getFolderDetail(folder.id)}</small></span><Icon name="arrow" size={15}/></Link>
+  return <Link className="folder-card" to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-icon">{symbol}</span><span className="folder-copy"><b>{folder.label}</b><small>{getFolderDetail(folder.id)}</small></span><Icon name="arrow" size={15}/></Link>
 }
 
 function ModulePage() {
@@ -167,7 +166,7 @@ function ModulePage() {
   const sectionDocs = documents.filter((document) => document.moduleId === module.id && document.section === section)
   return <>
     <div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><span>{module.name}</span></div>
-    <section className="module-hero" style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}><div className="module-hero-symbol">{module.symbol}</div><div className="module-hero-copy"><p className="eyebrow">{module.short} <span>·</span> SEMESTER 1</p><h1>{module.name}</h1><p>{module.instructor} <span>·</span> {module.room}</p></div><button className="primary-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={17}/> Add material</button></section>
+    <section className="module-hero"><div className="module-hero-symbol">{module.symbol}</div><div className="module-hero-copy"><p className="eyebrow">{module.short} <span>·</span> SEMESTER 1</p><h1>{module.name}</h1><p>{module.instructor} <span>·</span> {module.room}</p></div><button className="primary-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={17}/> Add material</button></section>
     <div className="section-tabs" role="tablist" aria-label={`${module.name} sections`}>{module.sections.map((item) => <button key={item} role="tab" aria-selected={section === item} className={section === item ? 'selected' : ''} onClick={() => setSection(item)}>{item}<span>{item === 'Lectures' ? module.folders.filter((folder) => folder.kind === 'chapter').length : item === 'TD' ? module.folders.filter((folder) => folder.kind === 'series').length : module.folders.filter((folder) => folder.kind === 'practical').length}</span></button>)}</div>
     <div className="section-title-row folder-heading"><div><p className="eyebrow">{section.toUpperCase()} MATERIAL</p><h2>{section === 'Lectures' ? 'Chapters' : section === 'TD' ? 'Problem series' : section === 'Projects' ? 'Projects' : 'Practical work'}</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={16}/> Add {section === 'TD' ? 'series' : section === 'Lectures' ? 'chapter' : section === 'Projects' ? 'project' : 'TP'}</button></div>
     <div className="folder-grid">{folders.map((folder) => <FolderCard key={folder.id} folder={folder} module={module}/>)}</div>
@@ -203,7 +202,7 @@ function TimetablePage() {
   const navigate = useNavigate()
   const schedule = getWorkspaceTimetable()
   const savedStructure = Boolean(localStorage.getItem(modulesKey))
-  return <><SectionHeading eyebrow="YOUR WEEK" title="Timetable" description="A quick view of the classes that shape your study library." action={<button className="quiet-button" onClick={() => navigate('/onboarding/timetable')}><Icon name="upload" size={16}/> {savedStructure ? 'Edit timetable setup' : 'Set up from timetable'}</button>}/><div className="week-label"><span className="week-current"><span className="live-dot"/> {savedStructure ? 'YOUR CLASSES' : 'SAMPLE SCHEDULE'}</span><strong>{savedStructure ? 'Weekly schedule' : 'Sample week · 14–18 December'}</strong><span className="week-controls"><button aria-label="Previous week" disabled>‹</button><button aria-label="Next week" disabled>›</button></span></div><div className="schedule-grid"><div className="time-axis"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span></div>{days.map((day) => <div className="schedule-day" key={day}><div className="day-head"><span>{day}</span><b>{schedule.find((session) => session.day === day)?.date ?? '—'}</b></div><div className="day-classes">{schedule.filter((session) => session.day === day).map((session) => { const module = getModule(session.moduleId); if (!module) return null; return <Link className="class-card" key={`${session.day}-${session.start}-${session.moduleId}`} to={`/module/${module.id}`} style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}><b>{session.module}</b><span>{session.type}</span><small>{session.start} – {session.end}</small><small>{session.room}</small></Link> })}</div></div>)}</div><div className="reminder-card"><span className="reminder-icon"><Icon name="clock" size={19}/></span><div><b>After class, capture what matters.</b><p>Your schedule can help prompt you to save board notes and handouts after each session.</p></div><span className="coming-soon">REMINDERS · LATER PHASE</span></div></>
+  return <><SectionHeading eyebrow="YOUR WEEK" title="Timetable" description="A quick view of the classes that shape your study library." action={<button className="quiet-button" onClick={() => navigate('/onboarding/timetable')}><Icon name="upload" size={16}/> {savedStructure ? 'Edit timetable setup' : 'Set up from timetable'}</button>}/><div className="week-label"><span className="week-current"><span className="live-dot"/> {savedStructure ? 'YOUR CLASSES' : 'SAMPLE SCHEDULE'}</span><strong>{savedStructure ? 'Weekly schedule' : 'Sample week · 14–18 December'}</strong><span className="week-controls"><button aria-label="Previous week" disabled>‹</button><button aria-label="Next week" disabled>›</button></span></div><div className="schedule-grid"><div className="time-axis"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span></div>{days.map((day) => <div className="schedule-day" key={day}><div className="day-head"><span>{day}</span><b>{schedule.find((session) => session.day === day)?.date ?? '—'}</b></div><div className="day-classes">{schedule.filter((session) => session.day === day).map((session) => { const module = getModule(session.moduleId); if (!module) return null; return <Link className="class-card" key={`${session.day}-${session.start}-${session.moduleId}`} to={`/module/${module.id}`}><b>{session.title || session.module}</b><span>{session.module} · {session.type}</span><small>{session.start} – {session.end}</small><small>{session.room}</small></Link> })}</div></div>)}</div><div className="reminder-card"><span className="reminder-icon"><Icon name="clock" size={19}/></span><div><b>After class, capture what matters.</b><p>Your schedule can help prompt you to save board notes and handouts after each session.</p></div><span className="coming-soon">REMINDERS · LATER PHASE</span></div></>
 }
 
 function SearchPage() {

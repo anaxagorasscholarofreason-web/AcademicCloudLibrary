@@ -2,8 +2,8 @@
 
 ## Current phase
 
-Phase 1 — visual prototype implemented. This build uses mock data and has no
-connected storage, timetable recognition, AI, or authentication.
+Phase 2 — timetable setup prototype in progress. The review flow uses sample
+recognition results; real timetable recognition is not connected.
 
 ## Architecture
 
@@ -11,8 +11,11 @@ connected storage, timetable recognition, AI, or authentication.
 - React Router handles home, library, module, folder, document, timetable, and
   search routes.
 - Mock academic data lives in `src/data/library.ts`.
+- Confirmed timetable structure is stored in this browser's localStorage. This is
+  temporary prototype persistence for small metadata, not the planned offline
+  database or cloud synchronization.
 - Styling is responsive CSS with Tailwind available for future components.
-- No backend or persistence yet.
+- No backend, cloud sync, or document persistence yet.
 
 ## Implemented
 
@@ -25,15 +28,21 @@ connected storage, timetable recognition, AI, or authentication.
 - Search by document title, module, section, and sample content description.
 - Upload and timetable import dialogs with file selection UI.
 - Mobile bottom navigation and responsive layouts.
+- Timetable setup flow with PDF/image selection, proposal editing, module and
+  class-session editing, and confirmation.
+- Confirmed modules, sections, initial empty folders, and schedule persist in
+  localStorage and replace the sample structure in the library.
 
 ## Prototype limits
 
 - File selection does not save or upload files.
-- Timetable import does not read or store a schedule.
+- Timetable file contents are not parsed; the review screen clearly identifies
+  its entries as a sample proposal or the current saved structure.
+- The selected timetable file is not uploaded or stored.
 - Search reads mock descriptions; there is no document indexing or AI.
-- Timetable cards, counts, and dates are demonstration data.
-- Status indicators are prototype labels and do not mean data is persisted
-  locally or in the cloud.
+- Before confirmation, timetable cards and dates are demonstration data.
+- Confirmed structure is stored only in browser localStorage. Document files are
+  not stored locally or backed up in the cloud.
 
 ## Decisions
 
@@ -45,8 +54,9 @@ connected storage, timetable recognition, AI, or authentication.
 
 ## Next tasks
 
-1. Review and refine the Phase 1 screens and visual direction.
-2. Phase 2: timetable upload, recognition proposal, editing, and persistent
-   academic structure.
+1. Add real timetable PDF/image extraction and recognition, with clear
+   uncertainty and user review.
+2. Improve schedule editing and validation; decide how students revise or reset
+   a confirmed structure.
 3. Later phases: authentication, cloud storage, document tools, and offline
    synchronization.

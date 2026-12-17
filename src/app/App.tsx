@@ -2,7 +2,39 @@ import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules, timetable } from '../data/library'
-import type { Folder, Module, StudyDocument } from '../data/library'
+import type { Folder, Module, StudyDocument, TimetableSession } from '../data/library'
+import { TimetableSetup } from '../features/timetable/TimetableSetup'
+
+const modulesKey = 'academic-cloud-library-structure'
+const timetableKey = 'academic-cloud-library-timetable'
+
+function getWorkspaceModules(): Module[] {
+  try {
+    const saved = localStorage.getItem(modulesKey)
+    if (saved) {
+      const parsed: Module[] = JSON.parse(saved)
+      if (Array.isArray(parsed) && parsed.length) return parsed
+    }
+  } catch { /* use the sample structure if browser storage is unavailable */ }
+  return modules
+}
+
+function getWorkspaceTimetable(): TimetableSession[] {
+  try {
+    const saved = localStorage.getItem(timetableKey)
+    if (saved) {
+      const parsed: TimetableSession[] = JSON.parse(saved)
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch { /* use the sample schedule if browser storage is unavailable */ }
+  return timetable
+}
+
+function getWorkspaceDocuments(): StudyDocument[] {
+  if (localStorage.getItem(modulesKey)) return []
+  const activeIds = new Set(getWorkspaceModules().map((module) => module.id))
+  return documents.filter((document) => activeIds.has(document.moduleId))
+}
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const common = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true as const }
@@ -22,9 +54,9 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
   return <svg {...common}>{paths[name] ?? paths.file}</svg>
 }
 
-function getModule(id?: string) { return modules.find((module) => module.id === id) }
+function getModule(id?: string) { return getWorkspaceModules().find((module) => module.id === id) }
 function getFolder(module: Module, folderId?: string) { return module.folders.find((folder) => folder.id === folderId) }
-function getDocumentsForModule(moduleId: string) { return documents.filter((document) => document.moduleId === moduleId) }
+function getDocumentsForModule(moduleId: string) { return getWorkspaceDocuments().filter((document) => document.moduleId === moduleId) }
 function getFolderDetail(folderId: string) {
   const count = documents.filter((document) => document.folderId === folderId).length
   return count === 0 ? 'Empty' : `${count} ${count === 1 ? 'document' : 'documents'}`
@@ -45,12 +77,12 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
         <div className="sidebar-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
           <NavLink end to="/"><Icon name="home"/><span>Home</span></NavLink>
-          <NavLink to="/library"><Icon name="library"/><span>My library</span><span className="nav-count">04</span></NavLink>
+          <NavLink to="/library"><Icon name="library"/><span>My library</span><span className="nav-count">{getWorkspaceModules().length.toString().padStart(2, '0')}</span></NavLink>
           <NavLink to="/timetable"><Icon name="calendar"/><span>Timetable</span></NavLink>
         </nav>
         <div className="sidebar-label modules-label">YOUR MODULES</div>
         <nav className="module-nav" aria-label="Your modules">
-          {modules.slice(0, 4).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot" style={{ background: module.accent }}/><span>{module.name}</span></NavLink>)}
+          {getWorkspaceModules().slice(0, 6).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot" style={{ background: module.accent }}/><span>{module.name}</span></NavLink>)}
         </nav>
         <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> Prototype mode</div><div className="profile"><span className="avatar">AM</span><span><b>Alex Morgan</b><small>Student account</small></span><span className="profile-more">···</span></div></div>
       </aside>
@@ -60,7 +92,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
           <form className="search-box" onSubmit={submitSearch}>
             <Icon name="search" size={17}/><input aria-label="Search your library" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your library..."/><kbd>↵</kbd>
           </form>
-          <div className="top-actions"><span className="cloud-status"><span className="preview-dot"/> Preview data</span><button className="icon-button mobile-upload" aria-label="Upload a document" onClick={onUpload}><Icon name="plus"/></button><button className="avatar avatar-small" aria-label="Alex Morgan profile">AM</button></div>
+          <div className="top-actions"><span className="cloud-status"><span className={localStorage.getItem(modulesKey) ? 'sync-dot' : 'preview-dot'}/>{localStorage.getItem(modulesKey) ? 'Structure saved' : 'Preview data'}</span><button className="icon-button mobile-upload" aria-label="Upload a document" onClick={onUpload}><Icon name="plus"/></button><button className="avatar avatar-small" aria-label="Alex Morgan profile">AM</button></div>
         </header>
         <main className="main-content" key={location.pathname}>{children}</main>
         <nav className="mobile-nav" aria-label="Mobile navigation">
@@ -97,22 +129,24 @@ function DocumentRow({ document }: { document: StudyDocument }) {
 }
 
 function HomePage() {
-  const recent = [...documents].slice(0, 4)
+  const recent = [...getWorkspaceDocuments()].slice(0, 4)
   return <>
     <section className="welcome-panel">
       <div className="welcome-orbit orbit-one"/><div className="welcome-orbit orbit-two"/>
       <div className="welcome-copy"><p className="eyebrow">WEDNESDAY · 16 DECEMBER</p><h1>Good morning, Alex<span>.</span></h1><p>Your notes are right where you left them. Keep your momentum going.</p><Link className="text-link" to="/library">Explore your library <Icon name="arrow" size={15}/></Link></div>
       <div className="welcome-art" aria-hidden="true"><div className="art-back-sheet"/><div className="art-paper"><span/><span/><span/><i>∫</i></div><div className="art-badge"><Icon name="file" size={16}/><span>8 pages</span></div></div>
     </section>
-    <div className="content-section modules-section"><div className="section-title-row"><div><p className="eyebrow">YOUR SEMESTER</p><h2>Pick a module</h2></div><Link className="subtle-link" to="/library">All modules <Icon name="arrow" size={15}/></Link></div><div className="module-grid">{modules.map((module) => <ModuleCard key={module.id} module={module}/>)}</div></div>
+    <div className="content-section modules-section"><div className="section-title-row"><div><p className="eyebrow">YOUR SEMESTER</p><h2>Pick a module</h2></div><Link className="subtle-link" to="/library">All modules <Icon name="arrow" size={15}/></Link></div><div className="module-grid">{getWorkspaceModules().map((module) => <ModuleCard key={module.id} module={module}/>)}</div></div>
     <div className="content-section recent-section"><div className="section-title-row"><div><p className="eyebrow">RECENTLY ADDED</p><h2>Continue where you left off</h2></div><Link className="subtle-link" to="/library">View all <Icon name="arrow" size={15}/></Link></div><div className="document-list">{recent.map((document) => <DocumentRow key={document.id} document={document}/>)}</div></div>
   </>
 }
 
 function LibraryPage() {
   const [filter, setFilter] = useState('')
-  const filtered = modules.filter((module) => module.name.toLowerCase().includes(filter.toLowerCase()) || module.short.toLowerCase().includes(filter.toLowerCase()))
-  return <><SectionHeading eyebrow="YOUR STUDY SPACE" title="My library" description="A home for everything you learn, organized by module." action={<label className="library-filter"><Icon name="search" size={16}/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter modules"/></label>}/><div className="library-overview"><div><strong>04</strong><span>modules</span></div><div><strong>12</strong><span>sections</span></div><div><strong>{documents.length.toString().padStart(2, '0')}</strong><span>documents</span></div><div className="overview-note"><span className="preview-dot"/> Sample content</div></div><div className="module-grid library-grid">{filtered.map((module) => <ModuleCard key={module.id} module={module}/>)}</div>{filtered.length === 0 && <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No modules found</h3><p>Try a different name or course code.</p></div>}<div className="library-footnote"><span className="info-mark">i</span><span>Modules are organized from your academic structure. You can keep sections empty and add material whenever you're ready.</span></div></>
+  const workspaceModules = getWorkspaceModules()
+  const filtered = workspaceModules.filter((module) => module.name.toLowerCase().includes(filter.toLowerCase()) || module.short.toLowerCase().includes(filter.toLowerCase()))
+  const sectionCount = workspaceModules.reduce((total, module) => total + module.sections.length, 0)
+  return <><SectionHeading eyebrow="YOUR STUDY SPACE" title="My library" description="A home for everything you learn, organized by module." action={<label className="library-filter"><Icon name="search" size={16}/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter modules"/></label>}/><div className="library-overview"><div><strong>{workspaceModules.length.toString().padStart(2, '0')}</strong><span>modules</span></div><div><strong>{sectionCount.toString().padStart(2, '0')}</strong><span>sections</span></div><div><strong>{getWorkspaceDocuments().length.toString().padStart(2, '0')}</strong><span>documents</span></div><div className="overview-note"><span className="preview-dot"/> {localStorage.getItem(modulesKey) ? 'Your structure' : 'Sample content'}</div></div><div className="module-grid library-grid">{filtered.map((module) => <ModuleCard key={module.id} module={module}/>)}</div>{filtered.length === 0 && <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No modules found</h3><p>Try a different name or course code.</p></div>}<div className="library-footnote"><span className="info-mark">i</span><span>Modules are organized from your academic structure. You can keep sections empty and add material whenever you're ready.</span></div></>
 }
 
 function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
@@ -123,7 +157,10 @@ function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
 function ModulePage() {
   const { moduleId } = useParams()
   const module = getModule(moduleId)
-  const [section, setSection] = useState('Lectures')
+  const [selectedSections, setSelectedSections] = useState<Record<string, string>>({})
+  const sectionKey = moduleId ?? ''
+  const section = selectedSections[sectionKey] ?? module?.sections[0] ?? 'Lectures'
+  const setSection = (value: string) => setSelectedSections((current) => ({ ...current, [sectionKey]: value }))
   const [showUpload, setShowUpload] = useState(false)
   if (!module) return <NotFound/>
   const folders = module.folders.filter((folder) => section === 'Lectures' ? folder.kind === 'chapter' : section === 'TD' ? folder.kind === 'series' : folder.kind === 'practical')
@@ -132,7 +169,7 @@ function ModulePage() {
     <div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><span>{module.name}</span></div>
     <section className="module-hero" style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}><div className="module-hero-symbol">{module.symbol}</div><div className="module-hero-copy"><p className="eyebrow">{module.short} <span>·</span> SEMESTER 1</p><h1>{module.name}</h1><p>{module.instructor} <span>·</span> {module.room}</p></div><button className="primary-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={17}/> Add material</button></section>
     <div className="section-tabs" role="tablist" aria-label={`${module.name} sections`}>{module.sections.map((item) => <button key={item} role="tab" aria-selected={section === item} className={section === item ? 'selected' : ''} onClick={() => setSection(item)}>{item}<span>{item === 'Lectures' ? module.folders.filter((folder) => folder.kind === 'chapter').length : item === 'TD' ? module.folders.filter((folder) => folder.kind === 'series').length : module.folders.filter((folder) => folder.kind === 'practical').length}</span></button>)}</div>
-    <div className="section-title-row folder-heading"><div><p className="eyebrow">{section.toUpperCase()} MATERIAL</p><h2>{section === 'Lectures' ? 'Chapters' : section === 'TD' ? 'Problem series' : 'Practical work'}</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={16}/> Add {section === 'TD' ? 'series' : section === 'Lectures' ? 'chapter' : 'TP'}</button></div>
+    <div className="section-title-row folder-heading"><div><p className="eyebrow">{section.toUpperCase()} MATERIAL</p><h2>{section === 'Lectures' ? 'Chapters' : section === 'TD' ? 'Problem series' : section === 'Projects' ? 'Projects' : 'Practical work'}</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={16}/> Add {section === 'TD' ? 'series' : section === 'Lectures' ? 'chapter' : section === 'Projects' ? 'project' : 'TP'}</button></div>
     <div className="folder-grid">{folders.map((folder) => <FolderCard key={folder.id} folder={folder} module={module}/>)}</div>
     <div className="section-title-row documents-heading"><div><p className="eyebrow">IN THIS SECTION</p><h2>Recent documents</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="upload" size={15}/> Upload</button></div>
     {sectionDocs.length ? <div className="document-list">{sectionDocs.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="inline-empty"><span className="empty-symbol">▤</span><p>No documents here yet. Add your first {section.toLowerCase()} notes when you’re ready.</p><button className="text-link" onClick={() => setShowUpload(true)}>Add a document <Icon name="arrow" size={15}/></button></div>}
@@ -152,23 +189,27 @@ function FolderPage() {
 
 function DocumentPage() {
   const { documentId } = useParams()
-  const document = documents.find((item) => item.id === documentId)
+  const document = getWorkspaceDocuments().find((item) => item.id === documentId)
   if (!document) return <NotFound/>
-  const module = getModule(document.moduleId)!
-  const folder = getFolder(module, document.folderId)!
+  const module = getModule(document.moduleId)
+  if (!module) return <NotFound/>
+  const folder = getFolder(module, document.folderId)
+  if (!folder) return <NotFound/>
   return <><div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><Link to={`/module/${module.id}`}>{module.name}</Link><span>/</span><Link to={`/module/${module.id}/folder/${folder.id}`}>{folder.label}</Link><span>/</span><span>{document.title}</span></div><div className="document-header"><div><p className="eyebrow">{module.short} · {document.section.toUpperCase()}</p><h1>{document.title}</h1><p>{document.kind} <span>·</span> {document.pages} pages <span>·</span> Added {document.updated}</p></div><Link className="quiet-button" to={`/module/${module.id}/folder/${folder.id}`}><Icon name="back" size={15}/> Back</Link></div><div className="preview-layout"><div className="preview-page"><div className="preview-toolbar"><span><Icon name="file" size={15}/> {document.title}</span><span>Page 1 of {document.pages} <span className="preview-zoom">− &nbsp; 100% &nbsp; +</span></span></div><div className="paper-preview"><div className="paper-topline">{module.name.toUpperCase()} <span>{module.short}</span></div><h2>{document.title}</h2><p className="paper-subtitle">{document.section} · Semester 1</p><div className="paper-rule"/><p>{document.description}</p><div className="paper-formula">{module.id === 'calculus' ? 'lim  f(x) = L' : module.id === 'physics' ? 'T = 2π √(L / g)' : module.id === 'electronics' ? 'Σ Iᵢ = 0   ·   Σ Vᵢ = 0' : 'T(n) = O(n log n)'}</div><div className="paper-lines"><i/><i/><i/><i/><i/><i/></div><div className="paper-note">Class notes · {document.updated}</div></div></div><aside className="document-info"><p className="eyebrow">DOCUMENT DETAILS</p><h3>About this material</h3><p>{document.description}</p><div className="detail-divider"/><dl><dt>Module</dt><dd>{module.name}</dd><dt>Section</dt><dd>{document.section}</dd><dt>Folder</dt><dd>{folder.label}</dd><dt>Format</dt><dd>{document.kind}</dd><dt>Pages</dt><dd>{document.pages}</dd></dl><div className="local-info"><span className="preview-dot"/> Sample preview</div></aside></div></>
 }
 
 function TimetablePage() {
   const days = ['MON', 'TUE', 'WED', 'THU', 'FRI']
-  const [showImport, setShowImport] = useState(false)
-  return <><SectionHeading eyebrow="YOUR WEEK" title="Timetable" description="A quick view of the classes that shape your study library." action={<button className="quiet-button" onClick={() => setShowImport(true)}><Icon name="upload" size={16}/> Import timetable</button>}/><div className="week-label"><span className="week-current"><span className="live-dot"/> CURRENT WEEK</span><strong>14 — 18 December 2026</strong><span className="week-controls"><button aria-label="Previous week">‹</button><button aria-label="Next week">›</button></span></div><div className="schedule-grid"><div className="time-axis"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span></div>{days.map((day) => <div className="schedule-day" key={day}><div className="day-head"><span>{day}</span><b>{timetable.find((session) => session.day === day)?.date ?? '—'}</b></div><div className="day-classes">{timetable.filter((session) => session.day === day).map((session) => { const module = getModule(session.moduleId)!; return <Link className="class-card" key={`${session.day}-${session.start}`} to={`/module/${module.id}`} style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}><b>{session.module}</b><span>{session.type}</span><small>{session.start} – {session.end}</small><small>{session.room}</small></Link> })}</div></div>)}</div><div className="reminder-card"><span className="reminder-icon"><Icon name="clock" size={19}/></span><div><b>After class, capture what matters.</b><p>Your schedule can help prompt you to save board notes and handouts after each session.</p></div><span className="coming-soon">REMINDERS · LATER PHASE</span></div>{showImport && <UploadDialog timetableMode onClose={() => setShowImport(false)}/>}</>
+  const navigate = useNavigate()
+  const schedule = getWorkspaceTimetable()
+  const savedStructure = Boolean(localStorage.getItem(modulesKey))
+  return <><SectionHeading eyebrow="YOUR WEEK" title="Timetable" description="A quick view of the classes that shape your study library." action={<button className="quiet-button" onClick={() => navigate('/onboarding/timetable')}><Icon name="upload" size={16}/> {savedStructure ? 'Edit timetable setup' : 'Set up from timetable'}</button>}/><div className="week-label"><span className="week-current"><span className="live-dot"/> {savedStructure ? 'YOUR CLASSES' : 'SAMPLE SCHEDULE'}</span><strong>{savedStructure ? 'Weekly schedule' : 'Sample week · 14–18 December'}</strong><span className="week-controls"><button aria-label="Previous week" disabled>‹</button><button aria-label="Next week" disabled>›</button></span></div><div className="schedule-grid"><div className="time-axis"><span>08:00</span><span>10:00</span><span>12:00</span><span>14:00</span><span>16:00</span></div>{days.map((day) => <div className="schedule-day" key={day}><div className="day-head"><span>{day}</span><b>{schedule.find((session) => session.day === day)?.date ?? '—'}</b></div><div className="day-classes">{schedule.filter((session) => session.day === day).map((session) => { const module = getModule(session.moduleId); if (!module) return null; return <Link className="class-card" key={`${session.day}-${session.start}-${session.moduleId}`} to={`/module/${module.id}`} style={{ '--accent': module.accent, '--accent-soft': module.accentSoft } as React.CSSProperties}><b>{session.module}</b><span>{session.type}</span><small>{session.start} – {session.end}</small><small>{session.room}</small></Link> })}</div></div>)}</div><div className="reminder-card"><span className="reminder-icon"><Icon name="clock" size={19}/></span><div><b>After class, capture what matters.</b><p>Your schedule can help prompt you to save board notes and handouts after each session.</p></div><span className="coming-soon">REMINDERS · LATER PHASE</span></div></>
 }
 
 function SearchPage() {
   const location = useLocation()
   const query = new URLSearchParams(location.search).get('q') ?? ''
-  const results = useMemo(() => { const needle = query.toLowerCase(); return documents.filter((document) => `${document.title} ${document.description} ${getModule(document.moduleId)?.name} ${document.section}`.toLowerCase().includes(needle)) }, [query])
+  const results = useMemo(() => { const needle = query.toLowerCase(); return getWorkspaceDocuments().filter((document) => `${document.title} ${document.description} ${getModule(document.moduleId)?.name} ${document.section}`.toLowerCase().includes(needle)) }, [query])
   return <><div className="breadcrumbs"><Link to="/">Home</Link><span>/</span><span>Search</span></div><SectionHeading eyebrow="LIBRARY SEARCH" title="Search results" description={query ? <>Showing matches for <strong className="query-emphasis">“{query}”</strong></> : 'Search your documents by name, module, or topic.'}/><p className="result-count">{results.length} {results.length === 1 ? 'document' : 'documents'} found</p>{results.length ? <div className="document-list">{results.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No matches yet</h3><p>Try a module name, topic, or a few different words.</p></div>}<p className="search-note">Content search is using sample document descriptions in this prototype.</p></>
 }
 
@@ -183,7 +224,14 @@ function NotFound() { return <div className="not-found"><span className="empty-s
 
 function RoutedApp() {
   const [uploadOpen, setUploadOpen] = useState(false)
-  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/timetable" element={<TimetablePage/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
+  const [, setWorkspaceRevision] = useState(0)
+  function confirmWorkspace(workspaceModules: Module[], sessions: TimetableSession[]) {
+    localStorage.setItem(modulesKey, JSON.stringify(workspaceModules))
+    localStorage.setItem(timetableKey, JSON.stringify(sessions))
+    setWorkspaceRevision((revision) => revision + 1)
+  }
+  const hasWorkspace = Boolean(localStorage.getItem(modulesKey))
+  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/timetable" element={<TimetablePage/>}/><Route path="/onboarding/timetable" element={<TimetableSetup onConfirm={confirmWorkspace} existingModules={hasWorkspace ? getWorkspaceModules() : undefined} existingSessions={hasWorkspace ? getWorkspaceTimetable() : undefined}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
 }
 
 function App() { return <BrowserRouter><RoutedApp/></BrowserRouter> }

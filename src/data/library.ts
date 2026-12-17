@@ -89,7 +89,18 @@ export const documents: StudyDocument[] = [
   { id: 'doc-cs-1', title: 'Sorting algorithms', moduleId: 'computer-science', section: 'Lectures', folderId: 'algorithms', kind: 'PDF', updated: 'Thu, 10 Dec', pages: 9, description: 'Class notes comparing merge sort, insertion sort, and their complexity.' },
 ]
 
-export const timetable = [
+export type TimetableSession = {
+  day: string
+  date: string
+  start: string
+  end: string
+  module: string
+  type: string
+  room: string
+  moduleId: string
+}
+
+export const timetable: TimetableSession[] = [
   { day: 'MON', date: '14', start: '08:30', end: '10:00', module: 'Calculus', type: 'TD', room: 'C · 204', moduleId: 'calculus' },
   { day: 'MON', date: '14', start: '10:15', end: '12:15', module: 'Physics', type: 'Lecture', room: 'Amphi A', moduleId: 'physics' },
   { day: 'TUE', date: '15', start: '09:00', end: '11:00', module: 'Electronics', type: 'TP', room: 'Lab 3', moduleId: 'electronics' },

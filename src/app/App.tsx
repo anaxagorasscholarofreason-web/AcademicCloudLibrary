@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
-import { BrowserRouter, Link, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules, timetable } from '../data/library'
 import type { Folder, Module, StudyDocument, TimetableSession } from '../data/library'
 import { TimetableSetup } from '../features/timetable/TimetableSetup'
+import { AuthProvider, useAuth } from '../auth/AuthContext'
+import { AuthScreen, ProfileSetup, RecoveryScreen } from '../auth/AuthScreens'
+import { supabase } from '../lib/supabase'
 
 const modulesKey = 'academic-cloud-library-structure'
 const timetableKey = 'academic-cloud-library-timetable'
@@ -222,17 +225,37 @@ function UploadDialog({ module, timetableMode, onClose }: { module?: Module; tim
 function NotFound() { return <div className="not-found"><span className="empty-symbol">404</span><h1>That page isn’t here.</h1><p>Choose a module or head back to your library.</p><Link to="/library" className="primary-button">Open my library <Icon name="arrow" size={15}/></Link></div> }
 
 function RoutedApp() {
+  const { user, loading, configured } = useAuth()
+  const location = useLocation()
   const [uploadOpen, setUploadOpen] = useState(false)
   const [, setWorkspaceRevision] = useState(0)
+  const [profileChecked, setProfileChecked] = useState(false)
+  const [profileComplete, setProfileComplete] = useState(false)
+  useEffect(() => {
+    let alive = true
+    if (!user) return
+    void supabase.from('profiles').select('profile_completed').eq('id', user.id).maybeSingle().then(({ data }) => {
+      if (!alive) return
+      setProfileComplete(data?.profile_completed === true)
+      setProfileChecked(true)
+    })
+    return () => { alive = false }
+  }, [user])
   function confirmWorkspace(workspaceModules: Module[], sessions: TimetableSession[]) {
     localStorage.setItem(modulesKey, JSON.stringify(workspaceModules))
     localStorage.setItem(timetableKey, JSON.stringify(sessions))
     setWorkspaceRevision((revision) => revision + 1)
   }
   const hasWorkspace = Boolean(localStorage.getItem(modulesKey))
+  const authRoute = location.pathname.startsWith('/auth/')
+  if (loading || (user && !profileChecked)) return <main className="auth-page"><p>Loading your study space…</p></main>
+  if (!configured) return <AuthScreen mode="login"/>
+  if (user && !profileComplete) return <ProfileSetup/>
+  if (!user) return <Routes><Route path="/auth/signup" element={<AuthScreen mode="signup"/>}/><Route path="/auth/forgot" element={<AuthScreen mode="forgot"/>}/><Route path="/auth/reset" element={<RecoveryScreen/>}/><Route path="/auth/callback" element={<AuthScreen mode="login"/>}/><Route path="*" element={<AuthScreen mode="login"/>}/></Routes>
+  if (authRoute) return <Navigate to="/" replace/>
   return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/timetable" element={<TimetablePage/>}/><Route path="/onboarding/timetable" element={<TimetableSetup onConfirm={confirmWorkspace} existingModules={hasWorkspace ? getWorkspaceModules() : undefined} existingSessions={hasWorkspace ? getWorkspaceTimetable() : undefined}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
 }
 
-function App() { return <BrowserRouter><RoutedApp/></BrowserRouter> }
+function App() { return <BrowserRouter><AuthProvider><RoutedApp/></AuthProvider></BrowserRouter> }
 
 export default App

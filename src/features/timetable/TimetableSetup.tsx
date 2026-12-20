@@ -165,7 +165,7 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
   </div>
 }
 
-type EditField = 'name' | 'professor' | 'type' | 'time'
+type EditField = 'module' | 'professor' | 'type' | 'time'
 type TimeFormat = '24h' | '12h'
 type EditAnchor = { id: string; element: HTMLElement }
 type TimeDraft = { start: string; end: string; startPeriod: 'AM' | 'PM'; endPeriod: 'AM' | 'PM'; format: TimeFormat }
@@ -294,14 +294,14 @@ function PencilIcon() {
   return <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="m10.8 2.2 3 3L5.2 13.8l-3.5.7.7-3.5z"/><path d="m9.4 3.6 3 3"/></svg>
 }
 
-function SessionEditPopup({ session, anchor, onClose, onPatch, onRemove }: { session: ProposalSession; anchor: HTMLElement; onClose: () => void; onPatch: (id: string, patch: SessionPatch) => void; onRemove: (id: string) => void }) {
+function SessionEditPopup({ session, anchor, modules, onClose, onPatch, onRemove }: { session: ProposalSession; anchor: HTMLElement; modules: ProposalModule[]; onClose: () => void; onPatch: (id: string, patch: SessionPatch) => void; onRemove: (id: string) => void }) {
   const popupRef = useRef<HTMLElement>(null)
   const [position, setPosition] = useState({ left: 12, top: 12, ready: false })
   const [editing, setEditing] = useState<EditField | null>(null)
   const [error, setError] = useState('')
-  const [name, setName] = useState(session.title || session.module)
   const [professor, setProfessor] = useState(session.professor || '')
   const [type, setType] = useState(displayClassType(session.type))
+  const [moduleId, setModuleId] = useState(session.moduleId)
   const start12 = to12Hour(session.start)
   const end12 = to12Hour(session.end)
   const [timeDraft, setTimeDraft] = useState<TimeDraft>({ start: session.start, end: session.end, startPeriod: start12.period, endPeriod: end12.period, format: '24h' })
@@ -359,13 +359,13 @@ function SessionEditPopup({ session, anchor, onClose, onPatch, onRemove }: { ses
 
   function confirmField() {
     if (!editing) return
-    if (editing === 'name') {
-      if (!name.trim()) { setError('Enter a class name.'); return }
-      onPatch(session.id, { title: name.trim() })
+    if (editing === 'module') {
+      const selected = modules.find((module) => module.id === moduleId)
+      if (selected) onPatch(session.id, { moduleId: selected.id, module: selected.name, professor: selected.instructor, title: `${selected.name} ${session.type}` })
     } else if (editing === 'professor') {
       onPatch(session.id, { professor: professor.trim() })
     } else if (editing === 'type') {
-      onPatch(session.id, { type })
+      onPatch(session.id, { type, title: `${session.module} ${type}` })
     } else {
       const start = parseEditorTime(timeDraft.start, timeDraft.format, timeDraft.startPeriod)
       const end = parseEditorTime(timeDraft.end, timeDraft.format, timeDraft.endPeriod)
@@ -385,9 +385,10 @@ function SessionEditPopup({ session, anchor, onClose, onPatch, onRemove }: { ses
   return createPortal(<section ref={popupRef} className="class-edit-popover" style={{ left: position.left, top: position.top, visibility: position.ready ? 'visible' : 'hidden' }} aria-label="Edit timetable class">
     <header className="class-edit-heading"><div><span>CLASS DETAILS</span><h2>{session.title || session.module}</h2></div><button type="button" className="class-edit-close" onClick={onClose} aria-label="Close class details">×</button></header>
     <div className="class-edit-fields">
-      {fieldRow('name', 'Class name', session.title || session.module, <input autoFocus value={name} aria-label="Class name" onChange={(event) => { setName(event.target.value); setError('') }}/>) }
+      <div className="class-edit-field"><div className="class-edit-field-copy"><span className="class-edit-label">Class</span><span className="class-edit-value">{session.module} {displayClassType(session.type)}</span></div></div>
+      {fieldRow('module', 'Module', session.module, <select value={moduleId} aria-label="Module" onChange={(event) => setModuleId(event.target.value)}>{modules.filter((module) => module.name.trim()).map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}</select>)}
       {fieldRow('professor', 'Professor', professor || 'Not provided', <input value={professor} aria-label="Professor name (optional)" placeholder="Optional" onChange={(event) => { setProfessor(event.target.value); setError('') }}/>) }
-      {fieldRow('type', 'Type', displayClassType(session.type), <select value={type} aria-label="Class type" onChange={(event) => setType(event.target.value)}>{['TD', 'TP', 'Cours'].map((item) => <option key={item} value={item}>{item}</option>)}</select>)}
+      {fieldRow('type', 'Type', displayClassType(session.type), <select value={type} aria-label="Class type" onChange={(event) => setType(event.target.value)}>{['Lecture', 'TD', 'TP', 'Cours'].map((item) => <option key={item} value={item}>{item}</option>)}</select>)}
       {fieldRow('time', 'Time', `${session.start} – ${session.end}`, <div className="class-time-editor">
         <div className="time-format-toggle" aria-label="Time format"><button type="button" className={timeDraft.format === '24h' ? 'selected' : ''} aria-pressed={timeDraft.format === '24h'} onClick={() => switchTimeFormat('24h')}>24-hour</button><button type="button" className={timeDraft.format === '12h' ? 'selected' : ''} aria-pressed={timeDraft.format === '12h'} onClick={() => switchTimeFormat('12h')}>12-hour</button></div>
         <div className="time-pair"><label>Start<div className="time-entry-control"><FixedTimeInput label="Start" value={timeDraft.start} format={timeDraft.format} onChange={(start) => { setTimeDraft({ ...timeDraft, start }); setError('') }}/>{timeDraft.format === '12h' && <select aria-label="Start AM or PM" value={timeDraft.startPeriod} onChange={(event) => setTimeDraft({ ...timeDraft, startPeriod: event.target.value as 'AM' | 'PM' })}><option>AM</option><option>PM</option></select>}</div></label>
@@ -411,6 +412,8 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
   const [dragging, setDragging] = useState(false)
   const [editAnchor, setEditAnchor] = useState<EditAnchor | null>(null)
   const [manageModulesOpen, setManageModulesOpen] = useState(false)
+  const [modulePickerOpen, setModulePickerOpen] = useState(false)
+  const [selectedModuleId, setSelectedModuleId] = useState('')
   const [proposal, setProposal] = useState<{ modules: ProposalModule[]; sessions: ProposalSession[] }>(() => startingProposal(existingModules, existingSessions))
 
   function beginReview(name = 'Sample timetable.pdf') {
@@ -445,11 +448,11 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
     acceptFile(event.dataTransfer.files[0])
   }
 
-  function updateModule(id: string, field: 'name' | 'code', value: string) {
+  function updateModule(id: string, field: 'name', value: string) {
     setProposal((current) => {
       const modules = current.modules.map((module) => module.id === id ? { ...module, [field]: value } : module)
       const updatedName = modules.find((module) => module.id === id)?.name
-      const sessions = field === 'name' ? current.sessions.map((session) => session.moduleId === id ? { ...session, module: updatedName ?? session.module } : session) : current.sessions
+      const sessions = current.sessions.map((session) => session.moduleId === id ? { ...session, module: updatedName ?? session.module, title: `${updatedName ?? session.module} ${session.type}` } : session)
       return { modules, sessions }
     })
   }
@@ -468,13 +471,15 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
   }
 
   function addSession() {
-    const module = proposal.modules.find((item) => item.name.trim())
-    if (!module) {
-      setManageModulesOpen(true)
-      return
-    }
+    if (!proposal.modules.some((item) => item.name.trim())) { setModulePickerOpen(true); return }
+    setSelectedModuleId(proposal.modules.find((item) => item.name.trim())?.id ?? '')
+    setModulePickerOpen(true)
+  }
+
+  function createSession(module: ProposalModule) {
     const id = `session-${Date.now()}`
-    setProposal((current) => ({ ...current, sessions: [...current.sessions, { id, title: '', day: 'MON', date: days[0].date, start: '08:30', end: '09:30', module: module.name, professor: module.instructor, moduleId: module.id, type: 'TD', room: '' }] }))
+    setModulePickerOpen(false)
+    setProposal((current) => ({ ...current, sessions: [...current.sessions, { id, title: `${module.name} TD`, day: 'MON', date: days[0].date, start: '08:30', end: '09:30', module: module.name, professor: module.instructor, moduleId: module.id, type: 'TD', room: '' }] }))
     requestAnimationFrame(() => {
       const element = [...document.querySelectorAll<HTMLElement>('[data-session-id]')].find((item) => item.dataset.sessionId === id)
       if (element) setEditAnchor({ id, element })
@@ -511,7 +516,7 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
 
     {step === 'review' && <div className="proposal-area">
       <div className="proposal-notice"><span className="proposal-spark">✦</span><div><b>{hasExisting ? 'Recognition not connected' : 'Sample recognition proposal'}</b><p>{hasExisting ? `The selected file (“${fileName}”) wasn't analyzed. The proposal below is your currently saved structure; edit it, then approve to replace the current version.` : `${fileName} is selected. Recognition isn’t connected yet, so these example sessions weren’t read from your file. Review and edit them to preview the setup.`}</p></div><button className="change-file" onClick={() => setStep('upload')}>Change file</button></div>
-      <div className="editor-toolbar"><div><b>{proposal.sessions.length} classes</b><span> · </span><span>{proposal.modules.length} modules</span></div><div className="editor-toolbar-actions"><button className="quiet-button" onClick={() => setManageModulesOpen(true)}>Manage modules</button><button className="primary-button" disabled={!proposal.modules.some((module) => module.name.trim())} onClick={addSession}>＋ Add class</button></div></div>
+      <div className="editor-toolbar"><div><b>{proposal.sessions.length} classes</b><span> · </span><span>{proposal.modules.length} modules</span></div><div className="editor-toolbar-actions"><button className="quiet-button" onClick={() => setManageModulesOpen(true)}>Manage modules</button><button className="primary-button" onClick={addSession}>＋ Add class</button></div></div>
       <InteractiveTimetable sessions={proposal.sessions} onPatch={updateSession} onEdit={(id, element) => setEditAnchor({ id, element })}/>
       <div className="timetable-help"><span>↕</span> Drag a class to move it. Pull the top or bottom edge to change its time. Select a class to edit details.</div>
       {saveError && <p className="setup-error" role="alert">{saveError}</p>}<footer className="approve-bar"><div><b>Review before approving</b><span>Your changes create the modules and sections in your library.</span></div><button className="primary-button approve-button" disabled={saving || !proposal.modules.some((module) => module.name.trim())} onClick={() => void confirmStructure()}>{saving ? 'Saving…' : 'Approve timetable'} <span>→</span></button></footer>
@@ -519,7 +524,8 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
 
     {step === 'complete' && <div className="setup-complete"><div className="complete-mark">✓</div><p className="eyebrow">TIMETABLE APPROVED</p><h2>Your academic library is ready.</h2><p className="complete-copy">We created {proposal.modules.length} modules with sections based on your class types. Empty folders are ready for your notes.</p><div className="complete-module-list">{proposal.modules.map((module, index) => <div key={module.id}><span className="proposal-color">{moduleSymbols[index % moduleSymbols.length]}</span><b>{module.name}</b><span>{[...new Set(proposal.sessions.filter((session) => session.moduleId === module.id).map((session) => session.type === 'Lecture' || session.type === 'Cours' ? 'Lectures' : session.type === 'Project' ? 'Projects' : session.type))].join(' · ') || 'Lectures · TD · TP'}</span></div>)}</div><div className="setup-complete-actions"><Link className="primary-button" to="/library">Open my library <span>→</span></Link><Link className="quiet-button" to="/timetable">View timetable</Link></div></div>}
 
-    {editingSession && editAnchor && <SessionEditPopup session={editingSession} anchor={editAnchor.element} onClose={() => setEditAnchor(null)} onPatch={updateSession} onRemove={removeSession}/>}
+    {editingSession && editAnchor && <SessionEditPopup session={editingSession} anchor={editAnchor.element} modules={proposal.modules} onClose={() => setEditAnchor(null)} onPatch={updateSession} onRemove={removeSession}/>}
+    {modulePickerOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setModulePickerOpen(false) }}><section className="schedule-dialog" role="dialog" aria-modal="true" aria-labelledby="new-class-title"><header className="schedule-dialog-heading"><div><p className="eyebrow">NEW CLASS</p><h2 id="new-class-title">Choose a module</h2></div><button className="icon-button" onClick={() => setModulePickerOpen(false)} aria-label="Close">×</button></header>{proposal.modules.filter((module) => module.name.trim()).length ? <><label className="class-edit-field-copy">Module<select className="class-edit-field" value={selectedModuleId} onChange={(event) => setSelectedModuleId(event.target.value)}>{proposal.modules.filter((module) => module.name.trim()).map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}</select></label><div className="module-dialog-actions"><button className="quiet-button" onClick={() => setModulePickerOpen(false)}>Cancel</button><button className="primary-button" disabled={!selectedModuleId} onClick={() => { const module = proposal.modules.find((item) => item.id === selectedModuleId); if (module) createSession(module) }}>Add class</button></div></> : <><p>No modules are available yet. Add a module first.</p><button className="primary-button" onClick={() => { setModulePickerOpen(false); setManageModulesOpen(true) }}>Manage modules</button></>}</section></div>}
     {manageModulesOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setManageModulesOpen(false) }}><section className="schedule-dialog modules-dialog" role="dialog" aria-modal="true" aria-labelledby="modules-dialog-title"><header className="schedule-dialog-heading"><div><p className="eyebrow">TIMETABLE STRUCTURE</p><h2 id="modules-dialog-title">Manage modules</h2></div><button className="icon-button" onClick={() => setManageModulesOpen(false)} aria-label="Close">×</button></header><div className="module-manage-list">{proposal.modules.map((module, index) => <div className="module-manage-row" key={module.id}><span className="manage-symbol">{moduleSymbols[index % moduleSymbols.length]}</span><label>Module name<input value={module.name} placeholder="e.g. Calculus" onChange={(event) => updateModule(module.id, 'name', event.target.value)}/></label><button className="remove-module" aria-label={`Remove ${module.name || 'module'}`} onClick={() => removeModule(module.id)}>×</button></div>)}</div><div className="module-dialog-actions"><button className="quiet-button" onClick={addModule}>＋ Add module</button><button className="primary-button" onClick={() => setManageModulesOpen(false)}>Done</button></div></section></div>}
   </section>
 }

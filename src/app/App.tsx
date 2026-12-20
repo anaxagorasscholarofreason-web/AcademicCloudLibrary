@@ -11,7 +11,7 @@ import { deriveModules, loadTimetable, saveTimetable } from '../features/timetab
 const modulesKey = 'academic-cloud-library-structure'
 const userKey = (base: string, userId: string) => `${base}:${userId}`
 
-function getWorkspaceModules(storageKey = modulesKey, fallback: Module[] = modules): Module[] {
+function getWorkspaceModules(storageKey = modulesKey, fallback: Module[] = storageKey === modulesKey ? modules : []): Module[] {
   try {
     const saved = localStorage.getItem(storageKey)
     if (saved) {
@@ -32,7 +32,11 @@ function useTimetableData() {
   const reload = useCallback(async () => {
     if (!userId) return
     setLoading(true); setError('')
-    try { const loaded = await loadTimetable(userId); setSessionsState({ userId, value: loaded.sessions }); setUpdatedAt(loaded.updatedAt) }
+    try {
+      const loaded = await loadTimetable(userId)
+      setSessionsState({ userId, value: loaded.sessions }); setUpdatedAt(loaded.updatedAt)
+      localStorage.setItem(userKey(modulesKey, userId), JSON.stringify(deriveModules(loaded.sessions)))
+    }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load timetable.') }
     finally { setLoading(false) }
   }, [userId])
@@ -261,7 +265,7 @@ function RoutedApp() {
     setWorkspaceRevision((revision) => revision + 1)
   }
   const authRoute = location.pathname.startsWith('/auth/')
-  if (loading || (user && profileLoading)) return <main className="auth-page"><p>Loading your study space…</p></main>
+  if (loading || (user && (profileLoading || timetableData.loading))) return <main className="auth-page"><p>Loading your study space…</p></main>
   if (!configured) return <AuthScreen mode="login"/>
   if (user && profileError) return <main className="auth-page"><section className="auth-card"><h1>Profile could not be loaded</h1><p className="auth-error">{profileError}</p><button className="auth-submit" onClick={() => window.location.reload()}>Try again</button></section></main>
   if (user && !profile?.profile_completed) return <ProfileSetup/>

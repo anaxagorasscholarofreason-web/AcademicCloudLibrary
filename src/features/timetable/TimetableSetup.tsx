@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import type { Module, TimetableSession } from '../../data/library'
 import { makeLibrary, moduleSymbols } from './libraryFromTimetable'
+import { TIMETABLE_FIRST_HOUR, TIMETABLE_LAST_HOUR, TIMETABLE_MIN_CLASS_MINUTES, TIMETABLE_PIXELS_PER_HOUR, TIMETABLE_PIXELS_PER_MINUTE, timetableMinutes } from './timeGeometry'
 
 type ProposalModule = { id: string; name: string; instructor?: string }
 type ProposalSession = TimetableSession & { id: string }
@@ -19,12 +20,6 @@ const days = [
   { value: 'SUN', label: 'Sunday', short: 'SUN', date: '20' },
 ]
 
-const FIRST_HOUR = 7
-const LAST_HOUR = 20
-const PIXELS_PER_HOUR = 56
-const MIN_CLASS_MINUTES = 30
-
-function parseTime(value: string) { const [hours, minutes] = value.split(':').map(Number); return (hours || 0) * 60 + (minutes || 0) }
 function formatTime(minutes: number) { const safe = Math.max(0, Math.min(23 * 60 + 59, minutes)); return `${Math.floor(safe / 60).toString().padStart(2, '0')}:${(safe % 60).toString().padStart(2, '0')}` }
 function displayClassType(type: string) { return type === 'Lecture' || type === 'Cours' ? 'Cours' : type === 'TD' ? 'TD' : 'TP' }
 
@@ -56,7 +51,7 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
   const dragRef = useRef<DragSession | null>(null)
   const captureTargetRef = useRef<HTMLElement | null>(null)
   const draggedClickRef = useRef(false)
-  const gridHeight = (LAST_HOUR - FIRST_HOUR) * PIXELS_PER_HOUR
+  const gridHeight = (TIMETABLE_LAST_HOUR - TIMETABLE_FIRST_HOUR) * TIMETABLE_PIXELS_PER_HOUR
 
   function startDrag(event: ReactPointerEvent, session: ProposalSession, mode: DragMode) {
     event.preventDefault()
@@ -66,8 +61,8 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
       mode,
       startX: event.clientX,
       startY: event.clientY,
-      startMinute: parseTime(session.start),
-      endMinute: parseTime(session.end),
+      startMinute: timetableMinutes(session.start),
+      endMinute: timetableMinutes(session.end),
       dayIndex: Math.max(0, days.findIndex((day) => day.value === session.day)),
       moved: false,
     }
@@ -92,17 +87,17 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
     draggedClickRef.current = true
     const dayWidth = columns.getBoundingClientRect().width / days.length
     const dayIndex = Math.max(0, Math.min(days.length - 1, drag.dayIndex + Math.round(deltaX / dayWidth)))
-    const deltaMinutes = Math.round((deltaY / PIXELS_PER_HOUR * 60) / 15) * 15
+    const deltaMinutes = Math.round((deltaY * TIMETABLE_PIXELS_PER_MINUTE) / 15) * 15
     let startMinute = drag.startMinute
     let endMinute = drag.endMinute
     if (drag.mode === 'move') {
       const duration = drag.endMinute - drag.startMinute
-      startMinute = Math.max(FIRST_HOUR * 60, Math.min(LAST_HOUR * 60 - duration, drag.startMinute + deltaMinutes))
+      startMinute = Math.max(TIMETABLE_FIRST_HOUR * 60, Math.min(TIMETABLE_LAST_HOUR * 60 - duration, drag.startMinute + deltaMinutes))
       endMinute = startMinute + duration
     } else if (drag.mode === 'resize-start') {
-      startMinute = Math.max(FIRST_HOUR * 60, Math.min(drag.endMinute - MIN_CLASS_MINUTES, drag.startMinute + deltaMinutes))
+      startMinute = Math.max(TIMETABLE_FIRST_HOUR * 60, Math.min(drag.endMinute - TIMETABLE_MIN_CLASS_MINUTES, drag.startMinute + deltaMinutes))
     } else {
-      endMinute = Math.min(LAST_HOUR * 60, Math.max(drag.startMinute + MIN_CLASS_MINUTES, drag.endMinute + deltaMinutes))
+      endMinute = Math.min(TIMETABLE_LAST_HOUR * 60, Math.max(drag.startMinute + TIMETABLE_MIN_CLASS_MINUTES, drag.endMinute + deltaMinutes))
     }
     onPatch(drag.id, {
       day: days[dayIndex].value,
@@ -130,15 +125,15 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
     <div className="editor-week">
       <div className="editor-header-row"><div className="editor-time-heading">LOCAL TIME</div>{days.map((day) => <div className="editor-day-heading" key={day.value}><span>{day.short}</span><b>{day.date}</b></div>)}</div>
       <div className="editor-body-row">
-        <div className="editor-time-axis">{Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, index) => <span key={index} style={{ top: index * PIXELS_PER_HOUR - 6 }}>{`${(FIRST_HOUR + index).toString().padStart(2, '0')}:00`}</span>)}</div>
+        <div className="editor-time-axis">{Array.from({ length: TIMETABLE_LAST_HOUR - TIMETABLE_FIRST_HOUR + 1 }, (_, index) => <span key={index} style={{ top: index * TIMETABLE_PIXELS_PER_HOUR - 6 }}>{`${(TIMETABLE_FIRST_HOUR + index).toString().padStart(2, '0')}:00`}</span>)}</div>
         <div className="editor-columns" ref={columnsRef} style={{ height: gridHeight }}>
           {days.map((day) => <div className="editor-day-column" key={day.value} data-day={day.value}/>) }
           {sessions.map((session) => {
             const dayIndex = Math.max(0, days.findIndex((day) => day.value === session.day))
-            const start = parseTime(session.start)
-            const end = parseTime(session.end)
-            const top = Math.max(0, ((start - FIRST_HOUR * 60) / 60) * PIXELS_PER_HOUR)
-            const height = Math.max(34, ((end - start) / 60) * PIXELS_PER_HOUR)
+            const start = timetableMinutes(session.start)
+            const end = timetableMinutes(session.end)
+            const top = Math.max(0, (start - TIMETABLE_FIRST_HOUR * 60) * TIMETABLE_PIXELS_PER_MINUTE)
+            const height = Math.max(0, (end - start) * TIMETABLE_PIXELS_PER_MINUTE)
             return <article
               key={session.id}
               className="editor-class-block"
@@ -370,7 +365,7 @@ function SessionEditPopup({ session, anchor, modules, onClose, onPatch, onRemove
       const start = parseEditorTime(timeDraft.start, timeDraft.format, timeDraft.startPeriod)
       const end = parseEditorTime(timeDraft.end, timeDraft.format, timeDraft.endPeriod)
       if (!start || !end) { setError(timeDraft.format === '24h' ? 'Use hours 00–23 and minutes 00–59.' : 'Use hours 01–12, minutes 00–59, and select AM or PM.'); return }
-      if (parseTime(end) <= parseTime(start)) { setError('End time must be later than start time.'); return }
+      if (timetableMinutes(end) <= timetableMinutes(start)) { setError('End time must be later than start time.'); return }
       onPatch(session.id, { start, end })
     }
     onClose()

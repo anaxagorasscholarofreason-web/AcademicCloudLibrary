@@ -1,5 +1,11 @@
 const MAX_FILE_BYTES = 5 * 1024 * 1024
+const GEMINI_MODEL = 'gemini-3.5-flash-lite'
 const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'application/pdf'])
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
 const DAYS: Record<string, string> = {
   mon: 'MON', monday: 'MON', tue: 'TUE', tuesday: 'TUE', wed: 'WED', wednesday: 'WED',
   thu: 'THU', thursday: 'THU', fri: 'FRI', friday: 'FRI', sat: 'SAT', saturday: 'SAT', sun: 'SUN', sunday: 'SUN',
@@ -20,7 +26,7 @@ type ParsedSession = {
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json; charset=utf-8' },
+    headers: { ...corsHeaders, 'content-type': 'application/json; charset=utf-8' },
   })
 }
 
@@ -42,7 +48,13 @@ function extractGeminiText(payload: unknown) {
   return data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? ''
 }
 
-Deno.serve(async (request) => {
+function safeErrorText(error: unknown, secret?: string) {
+  const message = typeof error === 'string' ? error : error instanceof Error ? error.message : 'Unknown error'
+  return (secret ? message.split(secret).join('[redacted]').split(encodeURIComponent(secret)).join('[redacted]') : message).slice(0, 240)
+}
+
+async function handleRequest(request: Request) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...corsHeaders } })
   if (request.method !== 'POST') return jsonResponse({ error: 'Use POST to upload a timetable.' }, 405)
 
   const authorization = request.headers.get('authorization')
@@ -97,10 +109,12 @@ Deno.serve(async (request) => {
       'Use 24-hour HH:MM times. Use one of the existing class types: Lecture, Cours, TD, TP.',
       'Use an empty room string when no room is shown. Do not invent missing sessions or details.',
     ].join(' ')
-    const geminiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
+    let geminiResponse: Response
+    try {
+      geminiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(geminiApiKey)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: file.type.toLowerCase(), data: base64 } }] }],
         generationConfig: {
           responseMimeType: 'application/json',
@@ -122,20 +136,46 @@ Deno.serve(async (request) => {
             required: ['sessions'],
           },
         },
-      }),
-    })
+        }),
+      })
+    } catch (error) {
+      console.error('[parse-timetable] Gemini request failed', safeErrorText(error, geminiApiKey))
+      return jsonResponse({ error: 'The timetable could not be parsed right now. Please try again later.' }, 502)
+    }
     if (!geminiResponse.ok) {
+      console.error('[parse-timetable] Gemini HTTP status', geminiResponse.status)
+      let googleMessage = 'No short error message returned'
+      try {
+        const errorPayload = await geminiResponse.json() as { error?: { message?: unknown } }
+        if (typeof errorPayload.error?.message === 'string' && errorPayload.error.message.trim()) {
+          googleMessage = safeErrorText(errorPayload.error.message, geminiApiKey).replace(/\s+/g, ' ')
+        }
+      } catch (error) {
+        console.error('[parse-timetable] Google error body JSON parse error', safeErrorText(error, geminiApiKey))
+      }
+      console.error('[parse-timetable] Google short error message', googleMessage)
       return jsonResponse({ error: 'The timetable could not be parsed right now. Please try again later.' }, 502)
     }
 
-    const rawText = extractGeminiText(await geminiResponse.json())
+    let geminiPayload: unknown
+    try {
+      geminiPayload = await geminiResponse.json()
+    } catch (error) {
+      console.error('[parse-timetable] Gemini response JSON parse error', safeErrorText(error, geminiApiKey))
+      return jsonResponse({ error: 'The timetable could not be parsed right now. Please try again later.' }, 502)
+    }
+    const rawText = extractGeminiText(geminiPayload)
     let parsed: { sessions?: unknown }
     try {
       parsed = JSON.parse(rawText)
-    } catch {
+    } catch (error) {
+      console.error('[parse-timetable] Structured session JSON parse error', safeErrorText(error, geminiApiKey))
       return jsonResponse({ error: 'The parser returned an invalid response. Please try again.' }, 502)
     }
-    if (!Array.isArray(parsed.sessions)) return jsonResponse({ error: 'The parser did not return a session list.' }, 502)
+    if (!Array.isArray(parsed.sessions)) {
+      console.error('[parse-timetable] Structured response validation error', 'sessions must be an array')
+      return jsonResponse({ error: 'The parser did not return a session list.' }, 502)
+    }
 
     const sessions: ParsedSession[] = []
     const warnings: string[] = []
@@ -143,6 +183,7 @@ Deno.serve(async (request) => {
       const row = candidate as Partial<ParsedSession> | null
       const label = `Session ${index + 1}`
       if (!row || typeof row !== 'object') {
+        console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'session object' })
         warnings.push(`${label}: invalid session data was skipped.`)
         return
       }
@@ -155,13 +196,14 @@ Deno.serve(async (request) => {
       const type = typeof row.type === 'string' ? CLASS_TYPES[row.type.trim().toLowerCase()] : undefined
       let invalid = false
 
-      if (!day) { warnings.push(`${label}: invalid or missing weekday; session skipped.`); invalid = true }
+      if (!day) { console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'day' }); warnings.push(`${label}: invalid or missing weekday; session skipped.`); invalid = true }
       if (startMinutes === null || endMinutes === null || startMinutes >= endMinutes) {
+        console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'start/end time' })
         warnings.push(`${label}: invalid time or end time is not later than start time; session skipped.`)
         invalid = true
       }
-      if (!type) { warnings.push(`${label}: unknown class type "${typeof row.type === 'string' ? row.type.trim() : ''}"; session skipped.`); invalid = true }
-      if (!moduleName) { warnings.push(`${label}: missing module name; session skipped.`); invalid = true }
+      if (!type) { console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'type' }); warnings.push(`${label}: unknown class type "${typeof row.type === 'string' ? row.type.trim() : ''}"; session skipped.`); invalid = true }
+      if (!moduleName) { console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'moduleName' }); warnings.push(`${label}: missing module name; session skipped.`); invalid = true }
       if (invalid || !day || !type) return
 
       sessions.push({
@@ -177,5 +219,13 @@ Deno.serve(async (request) => {
     return jsonResponse({ sessions, warnings })
   } catch {
     return jsonResponse({ error: 'Timetable parsing failed. Please try again later.' }, 502)
+  }
+}
+
+Deno.serve(async (request) => {
+  try {
+    return await handleRequest(request)
+  } catch {
+    return jsonResponse({ error: 'Timetable request failed. Please try again later.' }, 500)
   }
 })

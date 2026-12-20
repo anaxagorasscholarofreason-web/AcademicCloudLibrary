@@ -1,0 +1,181 @@
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+const ALLOWED_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'application/pdf'])
+const DAYS: Record<string, string> = {
+  mon: 'MON', monday: 'MON', tue: 'TUE', tuesday: 'TUE', wed: 'WED', wednesday: 'WED',
+  thu: 'THU', thursday: 'THU', fri: 'FRI', friday: 'FRI', sat: 'SAT', saturday: 'SAT', sun: 'SUN', sunday: 'SUN',
+}
+const CLASS_TYPES: Record<string, string> = {
+  lecture: 'Lecture', cours: 'Cours', td: 'TD', tp: 'TP',
+}
+
+type ParsedSession = {
+  day: string
+  start: string
+  end: string
+  moduleName: string
+  type: string
+  room?: string
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+  })
+}
+
+function normalizeModuleName(value: string) {
+  return value.trim().replace(/\s+/g, ' ').split(' ').map((word) => {
+    if (/^[A-Z0-9]{2,4}$/.test(word)) return word
+    return word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()
+  }).join(' ')
+}
+
+function timeToMinutes(value: string) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null
+  const [hours, minutes] = value.split(':').map(Number)
+  return hours * 60 + minutes
+}
+
+function extractGeminiText(payload: unknown) {
+  const data = payload as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+  return data.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? ''
+}
+
+Deno.serve(async (request) => {
+  if (request.method !== 'POST') return jsonResponse({ error: 'Use POST to upload a timetable.' }, 405)
+
+  const authorization = request.headers.get('authorization')
+  const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+  if (!bearer) return jsonResponse({ error: 'Authentication is required.' }, 401)
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  if (!supabaseUrl || !supabaseAnonKey) {
+    return jsonResponse({ error: 'Authentication service is not configured.' }, 500)
+  }
+
+  try {
+    const authResponse = await fetch(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
+      headers: { apikey: supabaseAnonKey, authorization: `Bearer ${bearer}` },
+    })
+    if (!authResponse.ok) return jsonResponse({ error: 'Authentication is required.' }, 401)
+  } catch {
+    return jsonResponse({ error: 'Could not verify the authenticated user.' }, 503)
+  }
+
+  let form: FormData
+  try {
+    form = await request.formData()
+  } catch {
+    return jsonResponse({ error: 'Send the timetable as multipart form data in a file field named "file".' }, 400)
+  }
+  const files = [...form.values()].filter((value): value is File => value instanceof File)
+  const file = form.get('file')
+  if (files.length !== 1 || !(file instanceof File)) {
+    return jsonResponse({ error: 'Upload exactly one file in the "file" field.' }, 400)
+  }
+  if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
+    return jsonResponse({ error: 'Unsupported file type. Upload a PNG, JPG, or PDF.' }, 415)
+  }
+  if (file.size === 0) return jsonResponse({ error: 'The uploaded file is empty.' }, 400)
+  if (file.size > MAX_FILE_BYTES) return jsonResponse({ error: 'The file is too large. Maximum size is 5 MB.' }, 413)
+
+  const geminiApiKey = Deno.env.get('GEMINI_API_KEY')
+  if (!geminiApiKey) return jsonResponse({ error: 'Timetable parsing is not configured yet.' }, 503)
+
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ''
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    }
+    const base64 = btoa(binary)
+    const prompt = [
+      'Read the attached timetable and return only the requested structured JSON.',
+      'Extract one session per scheduled class. Use weekday codes MON, TUE, WED, THU, FRI, SAT, SUN.',
+      'Use 24-hour HH:MM times. Use one of the existing class types: Lecture, Cours, TD, TP.',
+      'Use an empty room string when no room is shown. Do not invent missing sessions or details.',
+    ].join(' ')
+    const geminiResponse = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: file.type.toLowerCase(), data: base64 } }] }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'OBJECT',
+            properties: {
+              sessions: {
+                type: 'ARRAY',
+                items: {
+                  type: 'OBJECT',
+                  properties: {
+                    day: { type: 'STRING' }, start: { type: 'STRING' }, end: { type: 'STRING' },
+                    moduleName: { type: 'STRING' }, type: { type: 'STRING' }, room: { type: 'STRING' },
+                  },
+                  required: ['day', 'start', 'end', 'moduleName', 'type'],
+                },
+              },
+            },
+            required: ['sessions'],
+          },
+        },
+      }),
+    })
+    if (!geminiResponse.ok) {
+      return jsonResponse({ error: 'The timetable could not be parsed right now. Please try again later.' }, 502)
+    }
+
+    const rawText = extractGeminiText(await geminiResponse.json())
+    let parsed: { sessions?: unknown }
+    try {
+      parsed = JSON.parse(rawText)
+    } catch {
+      return jsonResponse({ error: 'The parser returned an invalid response. Please try again.' }, 502)
+    }
+    if (!Array.isArray(parsed.sessions)) return jsonResponse({ error: 'The parser did not return a session list.' }, 502)
+
+    const sessions: ParsedSession[] = []
+    const warnings: string[] = []
+    parsed.sessions.forEach((candidate, index) => {
+      const row = candidate as Partial<ParsedSession> | null
+      const label = `Session ${index + 1}`
+      if (!row || typeof row !== 'object') {
+        warnings.push(`${label}: invalid session data was skipped.`)
+        return
+      }
+      const day = typeof row.day === 'string' ? DAYS[row.day.trim().toLowerCase()] : undefined
+      const start = typeof row.start === 'string' ? row.start.trim() : ''
+      const end = typeof row.end === 'string' ? row.end.trim() : ''
+      const startMinutes = timeToMinutes(start)
+      const endMinutes = timeToMinutes(end)
+      const moduleName = typeof row.moduleName === 'string' ? normalizeModuleName(row.moduleName) : ''
+      const type = typeof row.type === 'string' ? CLASS_TYPES[row.type.trim().toLowerCase()] : undefined
+      let invalid = false
+
+      if (!day) { warnings.push(`${label}: invalid or missing weekday; session skipped.`); invalid = true }
+      if (startMinutes === null || endMinutes === null || startMinutes >= endMinutes) {
+        warnings.push(`${label}: invalid time or end time is not later than start time; session skipped.`)
+        invalid = true
+      }
+      if (!type) { warnings.push(`${label}: unknown class type "${typeof row.type === 'string' ? row.type.trim() : ''}"; session skipped.`); invalid = true }
+      if (!moduleName) { warnings.push(`${label}: missing module name; session skipped.`); invalid = true }
+      if (invalid || !day || !type) return
+
+      sessions.push({
+        day,
+        start,
+        end,
+        moduleName,
+        type,
+        ...(typeof row.room === 'string' && row.room.trim() ? { room: row.room.trim() } : {}),
+      })
+    })
+
+    return jsonResponse({ sessions, warnings })
+  } catch {
+    return jsonResponse({ error: 'Timetable parsing failed. Please try again later.' }, 502)
+  }
+})

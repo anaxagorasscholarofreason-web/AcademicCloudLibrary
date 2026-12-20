@@ -5,10 +5,17 @@ import { Link } from 'react-router-dom'
 import type { Module, TimetableSession } from '../../data/library'
 import { makeLibrary, moduleSymbols } from './libraryFromTimetable'
 import { TIMETABLE_FIRST_HOUR, TIMETABLE_LAST_HOUR, TIMETABLE_MIN_CLASS_MINUTES, TIMETABLE_PIXELS_PER_HOUR, TIMETABLE_PIXELS_PER_MINUTE, timetableMinutes } from './timeGeometry'
+import { useAuth } from '../../auth/AuthContext'
+import { supabase } from '../../lib/supabase'
 
 type ProposalModule = { id: string; name: string; instructor?: string }
 type ProposalSession = TimetableSession & { id: string }
 type SessionPatch = Partial<Omit<ProposalSession, 'id'>>
+type ParsedTimetable = { sessions: Array<{ day: string; start: string; end: string; moduleName: string; type: string; room?: string }>; warnings: string[] }
+
+function moduleIdForName(name: string) {
+  return name.toLocaleLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `module-${Date.now()}`
+}
 
 const days = [
   { value: 'MON', label: 'Monday', short: 'MON', date: '14' },
@@ -397,11 +404,14 @@ function SessionEditPopup({ session, anchor, modules, onClose, onPatch, onRemove
 }
 
 export function TimetableSetup({ onConfirm, existingModules, existingSessions }: { onConfirm: (modules: Module[], sessions: TimetableSession[]) => Promise<void> | void; existingModules?: Module[]; existingSessions?: TimetableSession[] }) {
+  const { session } = useAuth()
   const fileInput = useRef<HTMLInputElement>(null)
   const hasExisting = Boolean(existingModules?.length)
   const [step, setStep] = useState<'upload' | 'review' | 'complete'>('upload')
   const [fileName, setFileName] = useState('')
   const [fileError, setFileError] = useState('')
+  const [parseWarnings, setParseWarnings] = useState<string[]>([])
+  const [parsing, setParsing] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saving, setSaving] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -414,33 +424,99 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
   function beginReview(name = 'Sample timetable.pdf') {
     setFileName(name)
     setFileError('')
+    setParseWarnings([])
     setProposal(startingProposal(existingModules, existingSessions))
     setStep('review')
   }
 
-  function acceptFile(file?: File) {
-    if (!file) return
-    if (file.size > 20 * 1024 * 1024) {
-      setFileError('That file is over 20 MB. Choose a smaller PDF or image.')
+  async function acceptFile(file?: File) {
+    if (!file || parsing) return
+    setFileError('')
+    setParseWarnings([])
+    if (file.size > 5 * 1024 * 1024) {
+      setFileError('That file is over 5 MB. Choose a smaller PNG, JPG, or PDF.')
       return
     }
-    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-    if (!isPdf && !file.type.startsWith('image/')) {
-      setFileError('Choose a PDF or image file to continue.')
+    if (file.size === 0) {
+      setFileError('That file is empty. Choose a PNG, JPG, or PDF with timetable content.')
       return
     }
-    beginReview(file.name)
+    const extension = file.name.toLowerCase().split('.').pop()
+    const detectedType = file.type.toLowerCase()
+    const mimeType = detectedType === 'image/jpg' ? 'image/jpeg' : detectedType || ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', pdf: 'application/pdf' }[extension ?? ''] ?? '')
+    if (!['image/png', 'image/jpeg', 'application/pdf'].includes(mimeType)) {
+      setFileError('Unsupported file type. Choose a PNG, JPG, or PDF.')
+      return
+    }
+    if (!session?.access_token) {
+      setFileError('Your session has expired. Sign in again, then upload the timetable.')
+      return
+    }
+
+    setFileName(file.name)
+    setParsing(true)
+    try {
+      const upload = mimeType === file.type ? file : new File([file], file.name, { type: mimeType })
+      const form = new FormData()
+      form.append('file', upload)
+      const { data, error } = await supabase.functions.invoke<ParsedTimetable>('parse-timetable', {
+        body: form,
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      })
+      if (error) {
+        let message = error.message || 'Could not read this timetable. Please try again.'
+        if (error.context instanceof Response) {
+          try {
+            const payload = await error.context.clone().json() as { error?: unknown }
+            if (typeof payload.error === 'string' && payload.error.trim()) message = payload.error
+          } catch { /* retain the function client's message */ }
+        }
+        throw new Error(message)
+      }
+      if (!data || !Array.isArray(data.sessions) || !Array.isArray(data.warnings)) {
+        throw new Error('The timetable reader returned an unexpected response. Please try another file.')
+      }
+
+      const modulesById = new Map<string, ProposalModule>()
+      const parsedSessions: ProposalSession[] = data.sessions.flatMap((item, index) => {
+        if (!item || typeof item.moduleName !== 'string' || !item.moduleName.trim()) return []
+        const moduleName = item.moduleName.trim().replace(/\s+/g, ' ')
+        const moduleId = moduleIdForName(moduleName)
+        if (!modulesById.has(moduleId)) modulesById.set(moduleId, { id: moduleId, name: moduleName })
+        const day = days.find((candidate) => candidate.value === item.day)
+        if (!day) return []
+        return [{
+          id: `parsed-session-${index + 1}`,
+          day: day.value,
+          date: day.date,
+          start: item.start,
+          end: item.end,
+          module: moduleName,
+          moduleId,
+          type: item.type,
+          title: `${moduleName} ${item.type}`,
+          room: item.room ?? '',
+        }]
+      })
+      setProposal({ modules: [...modulesById.values()], sessions: parsedSessions })
+      setParseWarnings(parsedSessions.length === 0 && data.warnings.length === 0 ? ['No classes were recognized. Check the file and try again, or add classes manually in the review editor.'] : data.warnings)
+      setStep('review')
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : 'Could not read this timetable. Please try again.')
+    } finally {
+      setParsing(false)
+    }
   }
 
   function handleFile(event: ChangeEvent<HTMLInputElement>) {
-    acceptFile(event.target.files?.[0])
+    void acceptFile(event.target.files?.[0])
     event.target.value = ''
   }
 
   function handleDrop(event: DragEvent<HTMLLabelElement>) {
     event.preventDefault()
     setDragging(false)
-    acceptFile(event.dataTransfer.files[0])
+    void acceptFile(event.dataTransfer.files[0])
   }
 
   function updateModule(id: string, field: 'name', value: string) {
@@ -507,10 +583,10 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
     <div className="setup-intro"><p className="eyebrow">BUILD YOUR STUDY SPACE</p><h1>{step === 'upload' ? hasExisting ? 'Update your study structure.' : 'Start with your timetable.' : step === 'review' ? 'Review your timetable.' : 'Your library is ready.'}</h1><p>{step === 'upload' ? hasExisting ? 'Your current structure stays in place until you review and confirm your edits.' : 'We’ll use your weekly schedule to suggest a starting structure for your academic library.' : step === 'review' ? 'Compare this weekly view with your timetable. Drag a class to move it, resize its edges, or select it to edit details.' : 'Your confirmed modules and folders are now ready to explore.'}</p></div>
     <div className="setup-steps" aria-label="Setup progress"><div className={step === 'upload' ? 'current' : 'done'}><span>{step === 'upload' ? '01' : '✓'}</span><b>Choose timetable</b></div><i/><div className={step === 'review' ? 'current' : step === 'complete' ? 'done' : ''}><span>{step === 'complete' ? '✓' : '02'}</span><b>Review proposal</b></div><i/><div className={step === 'complete' ? 'current done' : ''}><span>{step === 'complete' ? '✓' : '03'}</span><b>Build library</b></div></div>
 
-    {step === 'upload' && <div className="setup-upload-card"><div className="setup-card-heading"><span className="setup-icon">⌁</span><div><h2>{hasExisting ? 'Review your current structure' : 'Upload your weekly schedule'}</h2><p>PDF or image · maximum 20 MB</p></div></div><label className={`setup-dropzone ${dragging ? 'dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={handleDrop}><input ref={fileInput} type="file" accept="application/pdf,image/*,.pdf" onChange={handleFile}/><span className="setup-upload-symbol">↑</span><b>Drop your timetable here</b><span>or <em>browse files</em> on your device</span><small>PDF, JPG, PNG, or WEBP</small></label>{fileError && <p className="setup-error" role="alert">{fileError}</p>}<div className="setup-privacy"><span className="info-mark">i</span><p>Your file is only selected in this browser. This prototype doesn’t upload it or analyze its contents.</p></div><div className="setup-upload-actions"><button className="quiet-button" onClick={() => beginReview(hasExisting ? 'Current saved timetable' : 'Sample timetable.pdf')}>{hasExisting ? 'Review current structure' : 'Try with a sample timetable'}</button><Link className="setup-skip" to="/library">Skip for now</Link></div></div>}
+    {step === 'upload' && <div className="setup-upload-card"><div className="setup-card-heading"><span className="setup-icon">⌁</span><div><h2>{hasExisting ? 'Review your current structure' : 'Upload your weekly schedule'}</h2><p>PDF, JPG, or PNG · maximum 5 MB</p></div></div><label className={`setup-dropzone ${dragging ? 'dragging' : ''}`} onDragOver={(event) => { event.preventDefault(); if (!parsing) setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={handleDrop}><input ref={fileInput} type="file" accept="application/pdf,image/png,image/jpeg,.pdf,.png,.jpg,.jpeg" disabled={parsing} onChange={handleFile}/><span className="setup-upload-symbol">↑</span><b>{parsing ? 'Uploading and reading timetable…' : 'Drop your timetable here'}</b><span>{parsing ? 'This can take a short moment.' : <>or <em>browse files</em> on your device</>}</span><small>PDF, JPG, or PNG</small></label>{fileError && <p className="setup-error" role="alert">{fileError}</p>}{parsing && <p className="setup-privacy" role="status">Reading {fileName}. Please keep this page open.</p>}<div className="setup-privacy"><span className="info-mark">i</span><p>Your timetable is read for this review. It is not saved until you confirm the proposal.</p></div><div className="setup-upload-actions">{hasExisting && <button className="quiet-button" disabled={parsing} onClick={() => beginReview('Current saved timetable')}>Review current structure</button>}<Link className="setup-skip" to="/library">Skip for now</Link></div></div>}
 
     {step === 'review' && <div className="proposal-area">
-      <div className="proposal-notice"><span className="proposal-spark">✦</span><div><b>{hasExisting ? 'Recognition not connected' : 'Sample recognition proposal'}</b><p>{hasExisting ? `The selected file (“${fileName}”) wasn't analyzed. The proposal below is your currently saved structure; edit it, then approve to replace the current version.` : `${fileName} is selected. Recognition isn’t connected yet, so these example sessions weren’t read from your file. Review and edit them to preview the setup.`}</p></div><button className="change-file" onClick={() => setStep('upload')}>Change file</button></div>
+      <div className="proposal-notice"><span className="proposal-spark">✦</span><div><b>Timetable read</b><p>{fileName}: found {proposal.sessions.length} class{proposal.sessions.length === 1 ? '' : 'es'} across {proposal.modules.length} module{proposal.modules.length === 1 ? '' : 's'}. Review and adjust the draft before confirming.</p>{parseWarnings.length > 0 && <ul>{parseWarnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>}</div><button className="change-file" onClick={() => setStep('upload')}>Change file</button></div>
       <div className="editor-toolbar"><div><b>{proposal.sessions.length} classes</b><span> · </span><span>{proposal.modules.length} modules</span></div><div className="editor-toolbar-actions"><button className="quiet-button" onClick={() => setManageModulesOpen(true)}>Manage modules</button><button className="primary-button" onClick={addSession}>＋ Add class</button></div></div>
       <InteractiveTimetable sessions={proposal.sessions} onPatch={updateSession} onEdit={(id, element) => setEditAnchor({ id, element })}/>
       <div className="timetable-help"><span>↕</span> Drag a class to move it. Pull the top or bottom edge to change its time. Select a class to edit details.</div>

@@ -45,7 +45,7 @@ export function AuthScreen({ mode }: { mode: 'login' | 'signup' | 'forgot' }) {
 }
 
 export function ProfileSetup() {
-  const { user } = useAuth(); const navigate = useNavigate()
+  const { user, refreshProfile } = useAuth(); const navigate = useNavigate()
   const [name, setName] = useState(String(user?.user_metadata.full_name ?? user?.user_metadata.name ?? '')); const [avatar, setAvatar] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false)
   async function save(event: FormEvent) {
     event.preventDefault(); if (!user || !name.trim()) return
@@ -57,8 +57,14 @@ export function ProfileSetup() {
       if (uploadError) { setError(`Avatar upload failed: ${uploadError.message}`); setBusy(false); return }
       avatarUrl = supabase.storage.from('avatars').getPublicUrl(data.path).data.publicUrl
     }
-    const { error: saveError } = await supabase.from('profiles').upsert({ id: user.id, email: user.email, full_name: name.trim(), avatar_url: avatarUrl, auth_provider: user.app_metadata.provider ?? 'email', profile_completed: true, updated_at: new Date().toISOString() })
-    setBusy(false); if (saveError) setError(saveError.message); else navigate('/', { replace: true })
+    try {
+      const { error: saveError } = await supabase.from('profiles').upsert({ id: user.id, email: user.email, full_name: name.trim(), avatar_url: avatarUrl, auth_provider: user.app_metadata.provider ?? 'email', profile_completed: true, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+      if (saveError) { setError(`Could not save your profile: ${saveError.message}`); return }
+      await refreshProfile()
+      navigate('/', { replace: true })
+    } catch (saveError) {
+      setError(`Could not save your profile: ${saveError instanceof Error ? saveError.message : 'Unexpected error. Please try again.'}`)
+    } finally { setBusy(false) }
   }
   return <main className="auth-page"><section className="auth-card profile-card"><div className="profile-photo">{avatar ? <img src={avatar} alt="Avatar preview"/> : <span>{name.trim().slice(0,1).toUpperCase() || 'A'}</span>}</div><label className="avatar-picker">Change profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 5*1024*1024) { setError('Choose an image smaller than 5 MB.'); return } setAvatar(URL.createObjectURL(file)); setError('') }}/></label><h1>Set up your profile</h1><p className="auth-subtitle">A couple of details to personalize your study space.</p><form onSubmit={(event) => void save(event)}><label>Your name<input required autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Full name"/></label>{error && <p className="auth-error">{error}</p>}<button className="auth-submit" disabled={busy}>{busy ? 'Saving…' : 'Confirm'}</button></form></section></main>
 }

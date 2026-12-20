@@ -2,10 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { modules as sampleModules, timetable as sampleTimetable } from '../../data/library'
-import type { Folder, Module, TimetableSession } from '../../data/library'
+import type { Module, TimetableSession } from '../../data/library'
+import { makeLibrary, moduleSymbols } from './libraryFromTimetable'
 
-type ProposalModule = { id: string; name: string; code: string; instructor?: string }
+type ProposalModule = { id: string; name: string; instructor?: string }
 type ProposalSession = TimetableSession & { id: string }
 type SessionPatch = Partial<Omit<ProposalSession, 'id'>>
 
@@ -19,75 +19,23 @@ const days = [
   { value: 'SUN', label: 'Sunday', short: 'SUN', date: '20' },
 ]
 
-const moduleSymbols = ['∫', 'ϟ', '⌁', '</>', '◇', '◉']
 const FIRST_HOUR = 7
 const LAST_HOUR = 20
 const PIXELS_PER_HOUR = 56
 const MIN_CLASS_MINUTES = 30
 
-function slug(value: string) {
-  return value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `module-${Date.now()}`
-}
-
-function folderId(moduleId: string, section: string) { return `${moduleId}-${section.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-01` }
 function parseTime(value: string) { const [hours, minutes] = value.split(':').map(Number); return (hours || 0) * 60 + (minutes || 0) }
 function formatTime(minutes: number) { const safe = Math.max(0, Math.min(23 * 60 + 59, minutes)); return `${Math.floor(safe / 60).toString().padStart(2, '0')}:${(safe % 60).toString().padStart(2, '0')}` }
 function displayClassType(type: string) { return type === 'Lecture' || type === 'Cours' ? 'Cours' : type === 'TD' ? 'TD' : 'TP' }
 
-function makeLibrary(proposalModules: ProposalModule[], proposalSessions: ProposalSession[]) {
-  const generatedModules: Module[] = proposalModules.map((proposal, index) => {
-    const id = slug(proposal.id || proposal.name)
-    const sectionNames = [...new Set(proposalSessions.filter((session) => session.moduleId === proposal.id).map((session) => session.type === 'Lecture' || session.type === 'Cours' ? 'Lectures' : session.type === 'Project' ? 'Projects' : session.type))]
-    const sections = sectionNames.length ? sectionNames : ['Lectures', 'TD', 'TP']
-    const folders: Folder[] = sections.map((section) => {
-      const kind = section === 'Lectures' ? 'chapter' : section === 'TD' ? 'series' : 'practical'
-      const label = section === 'Lectures' ? 'Chapter 01' : section === 'TD' ? 'Series 01' : section === 'Projects' ? 'Project 01' : 'TP 01'
-      return { id: folderId(id, section), label, detail: 'Empty', kind }
-    })
-    return {
-      id,
-      name: proposal.name.trim() || 'New module',
-      short: proposal.code.trim() || 'NEW 101',
-      instructor: proposalSessions.find((session) => session.moduleId === proposal.id)?.professor || proposal.instructor || 'From your timetable',
-      room: proposalSessions.find((session) => session.moduleId === proposal.id)?.room || 'Room to confirm',
-      accent: '#ffffff',
-      accentSoft: '#252525',
-      symbol: moduleSymbols[index % moduleSymbols.length],
-      sections,
-      folders,
-    }
-  })
-  const generatedSchedule: TimetableSession[] = proposalSessions
-    .filter((session) => generatedModules.some((module) => module.id === slug(session.moduleId)))
-    .map((session) => {
-      const moduleName = proposalModules.find((module) => module.id === session.moduleId)?.name.trim() || 'New module'
-      return {
-        title: session.title?.trim() || `${moduleName} ${session.type}`,
-        day: session.day,
-        date: session.date,
-        start: session.start,
-        end: session.end,
-        module: moduleName,
-        professor: session.professor,
-        type: session.type,
-        room: session.room,
-        moduleId: slug(session.moduleId),
-      }
-    })
-  return { modules: generatedModules, timetable: generatedSchedule }
-}
-
 function startingProposal(existingModules?: Module[], existingSessions?: TimetableSession[]) {
   if (existingModules?.length) {
     return {
-      modules: existingModules.map(({ id, name, short, instructor }) => ({ id, name, code: short, instructor })),
+      modules: existingModules.map(({ id, name, instructor }) => ({ id, name, instructor })),
       sessions: (existingSessions ?? []).map((session, index) => ({ ...session, professor: session.professor ?? existingModules.find((module) => module.id === session.moduleId)?.instructor, id: `session-${index + 1}` })),
     }
   }
-  return {
-    modules: sampleModules.map(({ id, name, short, instructor }) => ({ id, name, code: short, instructor })),
-    sessions: sampleTimetable.map((session, index) => ({ ...session, professor: session.professor ?? sampleModules.find((module) => module.id === session.moduleId)?.instructor, id: `session-${index + 1}` })),
-  }
+  return { modules: [], sessions: [] }
 }
 
 type DragMode = 'move' | 'resize-start' | 'resize-end'
@@ -452,12 +400,14 @@ function SessionEditPopup({ session, anchor, onClose, onPatch, onRemove }: { ses
   </section>, document.body)
 }
 
-export function TimetableSetup({ onConfirm, existingModules, existingSessions }: { onConfirm: (modules: Module[], sessions: TimetableSession[]) => void; existingModules?: Module[]; existingSessions?: TimetableSession[] }) {
+export function TimetableSetup({ onConfirm, existingModules, existingSessions }: { onConfirm: (modules: Module[], sessions: TimetableSession[]) => Promise<void> | void; existingModules?: Module[]; existingSessions?: TimetableSession[] }) {
   const fileInput = useRef<HTMLInputElement>(null)
   const hasExisting = Boolean(existingModules?.length)
   const [step, setStep] = useState<'upload' | 'review' | 'complete'>('upload')
   const [fileName, setFileName] = useState('')
   const [fileError, setFileError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [saving, setSaving] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [editAnchor, setEditAnchor] = useState<EditAnchor | null>(null)
   const [manageModulesOpen, setManageModulesOpen] = useState(false)
@@ -510,7 +460,7 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
 
   function addModule() {
     const id = `new-${Date.now()}`
-    setProposal((current) => ({ ...current, modules: [...current.modules, { id, name: '', code: '' }] }))
+    setProposal((current) => ({ ...current, modules: [...current.modules, { id, name: '' }] }))
   }
 
   function updateSession(id: string, patch: SessionPatch) {
@@ -536,14 +486,18 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
     setEditAnchor(null)
   }
 
-  function confirmStructure() {
+  async function confirmStructure() {
     const validModules = proposal.modules.filter((module) => module.name.trim())
     const validIds = new Set(validModules.map((module) => module.id))
     const validSessions = proposal.sessions.filter((session) => validIds.has(session.moduleId))
     const generated = makeLibrary(validModules, validSessions)
-    onConfirm(generated.modules, generated.timetable)
-    setProposal({ modules: validModules, sessions: validSessions })
-    setStep('complete')
+    setSaving(true); setSaveError('')
+    try {
+      await onConfirm(generated.modules, generated.timetable)
+      setProposal({ modules: validModules, sessions: validSessions })
+      setStep('complete')
+    } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save timetable. Please try again.') }
+    finally { setSaving(false) }
   }
 
   const editingSession = proposal.sessions.find((session) => session.id === editAnchor?.id)
@@ -560,12 +514,12 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
       <div className="editor-toolbar"><div><b>{proposal.sessions.length} classes</b><span> · </span><span>{proposal.modules.length} modules</span></div><div className="editor-toolbar-actions"><button className="quiet-button" onClick={() => setManageModulesOpen(true)}>Manage modules</button><button className="primary-button" disabled={!proposal.modules.some((module) => module.name.trim())} onClick={addSession}>＋ Add class</button></div></div>
       <InteractiveTimetable sessions={proposal.sessions} onPatch={updateSession} onEdit={(id, element) => setEditAnchor({ id, element })}/>
       <div className="timetable-help"><span>↕</span> Drag a class to move it. Pull the top or bottom edge to change its time. Select a class to edit details.</div>
-      <footer className="approve-bar"><div><b>Review before approving</b><span>Your changes create the modules and sections in your library.</span></div><button className="primary-button approve-button" disabled={!proposal.modules.some((module) => module.name.trim())} onClick={confirmStructure}>Approve timetable <span>→</span></button></footer>
+      {saveError && <p className="setup-error" role="alert">{saveError}</p>}<footer className="approve-bar"><div><b>Review before approving</b><span>Your changes create the modules and sections in your library.</span></div><button className="primary-button approve-button" disabled={saving || !proposal.modules.some((module) => module.name.trim())} onClick={() => void confirmStructure()}>{saving ? 'Saving…' : 'Approve timetable'} <span>→</span></button></footer>
     </div>}
 
     {step === 'complete' && <div className="setup-complete"><div className="complete-mark">✓</div><p className="eyebrow">TIMETABLE APPROVED</p><h2>Your academic library is ready.</h2><p className="complete-copy">We created {proposal.modules.length} modules with sections based on your class types. Empty folders are ready for your notes.</p><div className="complete-module-list">{proposal.modules.map((module, index) => <div key={module.id}><span className="proposal-color">{moduleSymbols[index % moduleSymbols.length]}</span><b>{module.name}</b><span>{[...new Set(proposal.sessions.filter((session) => session.moduleId === module.id).map((session) => session.type === 'Lecture' || session.type === 'Cours' ? 'Lectures' : session.type === 'Project' ? 'Projects' : session.type))].join(' · ') || 'Lectures · TD · TP'}</span></div>)}</div><div className="setup-complete-actions"><Link className="primary-button" to="/library">Open my library <span>→</span></Link><Link className="quiet-button" to="/timetable">View timetable</Link></div></div>}
 
     {editingSession && editAnchor && <SessionEditPopup session={editingSession} anchor={editAnchor.element} onClose={() => setEditAnchor(null)} onPatch={updateSession} onRemove={removeSession}/>}
-    {manageModulesOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setManageModulesOpen(false) }}><section className="schedule-dialog modules-dialog" role="dialog" aria-modal="true" aria-labelledby="modules-dialog-title"><header className="schedule-dialog-heading"><div><p className="eyebrow">TIMETABLE STRUCTURE</p><h2 id="modules-dialog-title">Manage modules</h2></div><button className="icon-button" onClick={() => setManageModulesOpen(false)} aria-label="Close">×</button></header><div className="module-manage-list">{proposal.modules.map((module, index) => <div className="module-manage-row" key={module.id}><span className="manage-symbol">{moduleSymbols[index % moduleSymbols.length]}</span><label>Module name<input value={module.name} placeholder="e.g. Calculus" onChange={(event) => updateModule(module.id, 'name', event.target.value)}/></label><label>Course code<input value={module.code} placeholder="MAT 204" onChange={(event) => updateModule(module.id, 'code', event.target.value)}/></label><button className="remove-module" aria-label={`Remove ${module.name || 'module'}`} onClick={() => removeModule(module.id)}>×</button></div>)}</div><div className="module-dialog-actions"><button className="quiet-button" onClick={addModule}>＋ Add module</button><button className="primary-button" onClick={() => setManageModulesOpen(false)}>Done</button></div></section></div>}
+    {manageModulesOpen && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setManageModulesOpen(false) }}><section className="schedule-dialog modules-dialog" role="dialog" aria-modal="true" aria-labelledby="modules-dialog-title"><header className="schedule-dialog-heading"><div><p className="eyebrow">TIMETABLE STRUCTURE</p><h2 id="modules-dialog-title">Manage modules</h2></div><button className="icon-button" onClick={() => setManageModulesOpen(false)} aria-label="Close">×</button></header><div className="module-manage-list">{proposal.modules.map((module, index) => <div className="module-manage-row" key={module.id}><span className="manage-symbol">{moduleSymbols[index % moduleSymbols.length]}</span><label>Module name<input value={module.name} placeholder="e.g. Calculus" onChange={(event) => updateModule(module.id, 'name', event.target.value)}/></label><button className="remove-module" aria-label={`Remove ${module.name || 'module'}`} onClick={() => removeModule(module.id)}>×</button></div>)}</div><div className="module-dialog-actions"><button className="quiet-button" onClick={addModule}>＋ Add module</button><button className="primary-button" onClick={() => setManageModulesOpen(false)}>Done</button></div></section></div>}
   </section>
 }

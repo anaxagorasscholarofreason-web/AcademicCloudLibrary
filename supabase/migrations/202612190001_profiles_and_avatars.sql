@@ -10,6 +10,9 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles enable row level security;
+-- SQL privileges and RLS are separate checks. The client needs SELECT for
+-- upsert conflict handling, plus INSERT/UPDATE for first-time profile setup.
+grant select, insert, update on table public.profiles to authenticated;
 drop policy if exists "Users can read own profile" on public.profiles;
 drop policy if exists "Users can insert own profile" on public.profiles;
 drop policy if exists "Users can update own profile" on public.profiles;

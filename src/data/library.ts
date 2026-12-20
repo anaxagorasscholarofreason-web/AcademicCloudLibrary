@@ -20,7 +20,6 @@ export type StudyDocument = {
 export type Module = {
   id: string
   name: string
-  short: string
   instructor: string
   room: string
   accent: string
@@ -32,7 +31,7 @@ export type Module = {
 
 export const modules: Module[] = [
   {
-    id: 'calculus', name: 'Calculus', short: 'MAT 204', instructor: 'Dr. Amara Diallo',
+    id: 'calculus', name: 'Calculus', instructor: 'Dr. Amara Diallo',
     room: 'Bâtiment C · 204', accent: '#b9a5ff', accentSoft: '#322a4c', symbol: '∫',
     sections: ['Lectures', 'TD', 'TP'],
     folders: [
@@ -44,7 +43,7 @@ export const modules: Module[] = [
     ],
   },
   {
-    id: 'physics', name: 'Physics', short: 'PHY 212', instructor: 'Prof. Louis Martin',
+    id: 'physics', name: 'Physics', instructor: 'Prof. Louis Martin',
     room: 'Amphi A · 12', accent: '#83d9c6', accentSoft: '#203d3a', symbol: 'ϟ',
     sections: ['Lectures', 'TD', 'TP'],
     folders: [
@@ -55,7 +54,7 @@ export const modules: Module[] = [
     ],
   },
   {
-    id: 'electronics', name: 'Electronics', short: 'ELN 105', instructor: 'Dr. Camille Bernard',
+    id: 'electronics', name: 'Electronics', instructor: 'Dr. Camille Bernard',
     room: 'Lab 3 · North wing', accent: '#f4b47f', accentSoft: '#47372d', symbol: '⌁',
     sections: ['Lectures', 'TD', 'TP'],
     folders: [
@@ -66,7 +65,7 @@ export const modules: Module[] = [
     ],
   },
   {
-    id: 'computer-science', name: 'Computer Science', short: 'INF 110', instructor: 'Prof. Nora Petit',
+    id: 'computer-science', name: 'Computer Science', instructor: 'Prof. Nora Petit',
     room: 'Aile Est · 301', accent: '#f28fa6', accentSoft: '#492e3d', symbol: '</>',
     sections: ['Lectures', 'TD', 'Projects'],
     folders: [

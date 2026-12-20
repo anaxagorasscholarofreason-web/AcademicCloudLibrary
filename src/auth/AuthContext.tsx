@@ -1,14 +1,32 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from '../lib/supabase'
 
-type AuthValue = { user: User | null; session: Session | null; loading: boolean; configured: boolean }
-const AuthContext = createContext<AuthValue>({ user: null, session: null, loading: true, configured: false })
-export function useAuth() { return useContext(AuthContext) }
+export type UserProfile = { id: string; full_name: string; avatar_url: string | null; email: string | null; auth_provider: string; profile_completed: boolean }
+type AuthValue = { user: User | null; session: Session | null; profile: UserProfile | null; profileLoading: boolean; profileError: string; refreshProfile: () => Promise<void>; loading: boolean; configured: boolean }
+const AuthContext = createContext<AuthValue>({ user: null, session: null, profile: null, profileLoading: false, profileError: '', refreshProfile: async () => {}, loading: true, configured: false })
+const useAuth = () => useContext(AuthContext)
+export { useAuth }
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileError, setProfileError] = useState('')
   const [loading, setLoading] = useState(supabaseConfigured)
+  const user = session?.user ?? null
+  const userId = user?.id
+  const profileRequest = useRef(0)
+  const refreshProfile = useCallback(async () => {
+    const request = ++profileRequest.current
+    if (!userId) { setProfile(null); return }
+    setProfileLoading(true); setProfileError('')
+    const { data, error } = await supabase.from('profiles').select('id,full_name,avatar_url,email,auth_provider,profile_completed').eq('id', userId).maybeSingle()
+    if (request !== profileRequest.current) return
+    if (error) { setProfileError(error.message); setProfile(null) }
+    else setProfile(data as UserProfile | null)
+    setProfileLoading(false)
+  }, [userId])
   useEffect(() => {
     let mounted = true
     if (!supabaseConfigured) return
@@ -16,5 +34,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => { setSession(next); setLoading(false) })
     return () => { mounted = false; subscription.unsubscribe() }
   }, [])
-  return <AuthContext.Provider value={{ user: session?.user ?? null, session, loading, configured: supabaseConfigured }}>{children}</AuthContext.Provider>
+  useEffect(() => { queueMicrotask(() => { void refreshProfile() }) }, [refreshProfile])
+  return <AuthContext.Provider value={{ user, session, profile, profileLoading, profileError, refreshProfile, loading, configured: supabaseConfigured }}>{children}</AuthContext.Provider>
 }

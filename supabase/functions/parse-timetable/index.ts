@@ -11,7 +11,7 @@ const DAYS: Record<string, string> = {
   thu: 'THU', thursday: 'THU', fri: 'FRI', friday: 'FRI', sat: 'SAT', saturday: 'SAT', sun: 'SUN', sunday: 'SUN',
 }
 const CLASS_TYPES: Record<string, string> = {
-  lecture: 'Lecture', cours: 'Cours', td: 'TD', tp: 'TP',
+  lecture: 'Lecture', cours: 'Cours', cm: 'Cours', td: 'TD', tp: 'TP',
 }
 
 type ParsedSession = {
@@ -35,6 +35,44 @@ function normalizeModuleName(value: string) {
     if (/^[A-Z0-9]{2,4}$/.test(word)) return word
     return word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()
   }).join(' ')
+}
+
+function stripClassType(rawName: string): { name: string; type?: string } {
+  const original = rawName.trim().replace(/\s+/g, ' ')
+  const pattern = '(lectures?|cours|cm|td|tp)'
+  const typeOnly = original.match(new RegExp(`^${pattern}$`, 'i'))
+  if (typeOnly) return { name: original, type: CLASS_TYPES[typeOnly[1].toLowerCase()] ?? 'Lecture' }
+  let name = original
+  let type: string | undefined
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    const leading = name.match(new RegExp(`^${pattern}\\b[\\s\\-:·/]*(.*)$`, 'i'))
+    if (leading) {
+      const cleaned = leading[2].trim().replace(/[\s\-:·/]+$/g, '').trim()
+      const detectedType = CLASS_TYPES[leading[1].toLowerCase()] ?? 'Lecture'
+      if (!cleaned) return { name: original, type: type ?? detectedType }
+      if (cleaned) {
+        type ??= detectedType
+        name = cleaned
+        continue
+      }
+    }
+
+    const trailing = name.match(new RegExp(`^(.*?)[\\s\\-:·/]+${pattern}$`, 'i'))
+    if (trailing) {
+      const cleaned = trailing[1].trim().replace(/[\s\-:·/]+$/g, '').trim()
+      const detectedType = CLASS_TYPES[trailing[2].toLowerCase()] ?? 'Lecture'
+      if (!cleaned) return { name: original, type: type ?? detectedType }
+      if (cleaned) {
+        type ??= detectedType
+        name = cleaned
+        continue
+      }
+    }
+    break
+  }
+
+  return { name: name || original, type }
 }
 
 function timeToMinutes(value: string) {
@@ -107,6 +145,8 @@ async function handleRequest(request: Request) {
       'Read the attached timetable and return only the requested structured JSON.',
       'Extract one session per scheduled class. Use weekday codes MON, TUE, WED, THU, FRI, SAT, SUN.',
       'Use 24-hour HH:MM times. Use one of the existing class types: Lecture, Cours, TD, TP.',
+      'moduleName must contain only the subject name and never a class type word (TD, TP, Cours, CM, or Lecture); put the class type only in type.',
+      'Examples: block "TD analyse" means moduleName "Analyse", type "TD"; "Cours Electronique" means moduleName "Electronique", type "Cours"; "Analyse TP" means moduleName "Analyse", type "TP"; "CM Statique" means moduleName "Statique", type "Cours".',
       'Use an empty room string when no room is shown. Do not invent missing sessions or details.',
     ].join(' ')
     let geminiResponse: Response
@@ -127,7 +167,9 @@ async function handleRequest(request: Request) {
                   type: 'OBJECT',
                   properties: {
                     day: { type: 'STRING' }, start: { type: 'STRING' }, end: { type: 'STRING' },
-                    moduleName: { type: 'STRING' }, type: { type: 'STRING' }, room: { type: 'STRING' },
+                    moduleName: { type: 'STRING', description: 'Subject name only. Exclude the class type, such as TD, TP, Cours, CM, or Lecture.' },
+                    type: { type: 'STRING', description: 'Class type only: Lecture, Cours, TD, or TP.' },
+                    room: { type: 'STRING' },
                   },
                   required: ['day', 'start', 'end', 'moduleName', 'type'],
                 },
@@ -192,8 +234,10 @@ async function handleRequest(request: Request) {
       const end = typeof row.end === 'string' ? row.end.trim() : ''
       const startMinutes = timeToMinutes(start)
       const endMinutes = timeToMinutes(end)
-      const moduleName = typeof row.moduleName === 'string' ? normalizeModuleName(row.moduleName) : ''
-      const type = typeof row.type === 'string' ? CLASS_TYPES[row.type.trim().toLowerCase()] : undefined
+      const strippedModule = typeof row.moduleName === 'string' ? stripClassType(row.moduleName) : { name: '' }
+      const moduleName = typeof row.moduleName === 'string' ? normalizeModuleName(strippedModule.name) : ''
+      const parsedType = typeof row.type === 'string' ? CLASS_TYPES[row.type.trim().toLowerCase()] : undefined
+      const type = strippedModule.type ?? parsedType
       let invalid = false
 
       if (!day) { console.error('[parse-timetable] Session validation error', { session: index + 1, field: 'day' }); warnings.push(`${label}: invalid or missing weekday; session skipped.`); invalid = true }

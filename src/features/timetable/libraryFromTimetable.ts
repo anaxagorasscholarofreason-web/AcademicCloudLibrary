@@ -15,7 +15,7 @@ export function makeLibrary(proposalModules: ProposalModule[], proposalSessions:
   })
   const generatedSchedule: TimetableSession[] = proposalSessions.filter((session) => generatedModules.some((module) => module.id === slug(session.moduleId))).map((session) => {
     const moduleName = proposalModules.find((module) => module.id === session.moduleId)?.name.trim() || 'New module'
-    return { title: session.title?.trim() || `${moduleName} ${session.type}`, day: session.day, date: session.date, start: session.start, end: session.end, module: moduleName, professor: session.professor, type: session.type, room: session.room, moduleId: slug(session.moduleId) }
+    return { day: session.day, date: session.date, start: session.start, end: session.end, module: moduleName, professor: session.professor, type: session.type, room: session.room, moduleId: slug(session.moduleId) }
   })
   return { modules: generatedModules, timetable: generatedSchedule }
 }

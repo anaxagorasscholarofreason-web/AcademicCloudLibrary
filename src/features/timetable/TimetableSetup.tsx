@@ -7,6 +7,7 @@ import { makeLibrary, moduleSymbols } from './libraryFromTimetable'
 import { TIMETABLE_FIRST_HOUR, TIMETABLE_LAST_HOUR, TIMETABLE_MIN_CLASS_MINUTES, TIMETABLE_PIXELS_PER_HOUR, TIMETABLE_PIXELS_PER_MINUTE, timetableMinutes } from './timeGeometry'
 import { useAuth } from '../../auth/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { stripClassType } from './classType'
 
 type ProposalModule = { id: string; name: string; instructor?: string }
 type ProposalSession = TimetableSession & { id: string }
@@ -18,13 +19,13 @@ function moduleIdForName(name: string) {
 }
 
 const days = [
+  { value: 'SAT', label: 'Saturday', short: 'SAT', date: '19' },
+  { value: 'SUN', label: 'Sunday', short: 'SUN', date: '20' },
   { value: 'MON', label: 'Monday', short: 'MON', date: '14' },
   { value: 'TUE', label: 'Tuesday', short: 'TUE', date: '15' },
   { value: 'WED', label: 'Wednesday', short: 'WED', date: '16' },
   { value: 'THU', label: 'Thursday', short: 'THU', date: '17' },
   { value: 'FRI', label: 'Friday', short: 'FRI', date: '18' },
-  { value: 'SAT', label: 'Saturday', short: 'SAT', date: '19' },
-  { value: 'SUN', label: 'Sunday', short: 'SUN', date: '20' },
 ]
 
 function formatTime(minutes: number) { const safe = Math.max(0, Math.min(23 * 60 + 59, minutes)); return `${Math.floor(safe / 60).toString().padStart(2, '0')}:${(safe % 60).toString().padStart(2, '0')}` }
@@ -94,6 +95,9 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
     draggedClickRef.current = true
     const dayWidth = columns.getBoundingClientRect().width / days.length
     const dayIndex = Math.max(0, Math.min(days.length - 1, drag.dayIndex + Math.round(deltaX / dayWidth)))
+    const dayCode = columns.querySelectorAll<HTMLElement>('.editor-day-column').item(dayIndex)?.dataset.day
+    const targetDay = days.find((day) => day.value === dayCode) ?? days.find((day) => day.value === 'MON')
+    if (!targetDay) return
     const deltaMinutes = Math.round((deltaY * TIMETABLE_PIXELS_PER_MINUTE) / 15) * 15
     let startMinute = drag.startMinute
     let endMinute = drag.endMinute
@@ -107,8 +111,8 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
       endMinute = Math.min(TIMETABLE_LAST_HOUR * 60, Math.max(drag.startMinute + TIMETABLE_MIN_CLASS_MINUTES, drag.endMinute + deltaMinutes))
     }
     onPatch(drag.id, {
-      day: days[dayIndex].value,
-      date: days[dayIndex].date,
+      day: targetDay.value,
+      date: targetDay.date,
       start: formatTime(startMinute),
       end: formatTime(endMinute),
     })
@@ -130,7 +134,7 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
 
   return <div className="editor-scroll" ref={editorRef} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag}>
     <div className="editor-week">
-      <div className="editor-header-row"><div className="editor-time-heading">LOCAL TIME</div>{days.map((day) => <div className="editor-day-heading" key={day.value}><span>{day.short}</span><b>{day.date}</b></div>)}</div>
+      <div className="editor-header-row"><div className="editor-time-heading">LOCAL TIME</div>{days.map((day) => <div className="editor-day-heading" key={day.value}><span>{day.short}</span></div>)}</div>
       <div className="editor-body-row">
         <div className="editor-time-axis">{Array.from({ length: TIMETABLE_LAST_HOUR - TIMETABLE_FIRST_HOUR + 1 }, (_, index) => <span key={index} style={{ top: index * TIMETABLE_PIXELS_PER_HOUR - 6 }}>{`${(TIMETABLE_FIRST_HOUR + index).toString().padStart(2, '0')}:00`}</span>)}</div>
         <div className="editor-columns" ref={columnsRef} style={{ height: gridHeight }}>
@@ -151,11 +155,11 @@ function InteractiveTimetable({ sessions, onPatch, onEdit }: { sessions: Proposa
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onEdit(session.id, event.currentTarget) } }}
               role="button"
               tabIndex={0}
-              aria-label={`${session.title || session.module}, ${session.type}, ${session.day} ${session.start} to ${session.end}. Click to edit or drag to move.`}
+              aria-label={`${session.module}, ${session.type}, ${session.day} ${session.start} to ${session.end}. Click to edit or drag to move.`}
             >
               <button type="button" className="block-resize-handle resize-start" aria-label="Drag to change start time" onPointerDown={(event) => startDrag(event, session, 'resize-start')} onClick={(event) => event.stopPropagation()}><span/></button>
-              <b>{session.title || session.module}</b>
-              <span>{session.professor ? `${session.professor} · ` : ''}{displayClassType(session.type)}</span>
+              <b>{session.module}</b>
+              <span>{session.professor ? `${session.professor} · ` : ''}<em className="class-type-badge">{displayClassType(session.type)}</em></span>
               <small>{session.start} – {session.end}</small>
               {session.room && <small className="block-room">{session.room}</small>}
               <button type="button" className="block-resize-handle resize-end" aria-label="Drag to change end time" onPointerDown={(event) => startDrag(event, session, 'resize-end')} onClick={(event) => event.stopPropagation()}><span/></button>
@@ -363,11 +367,11 @@ function SessionEditPopup({ session, anchor, modules, onClose, onPatch, onRemove
     if (!editing) return
     if (editing === 'module') {
       const selected = modules.find((module) => module.id === moduleId)
-      if (selected) onPatch(session.id, { moduleId: selected.id, module: selected.name, professor: selected.instructor, title: `${selected.name} ${session.type}` })
+      if (selected) onPatch(session.id, { moduleId: selected.id, module: selected.name, professor: selected.instructor })
     } else if (editing === 'professor') {
       onPatch(session.id, { professor: professor.trim() })
     } else if (editing === 'type') {
-      onPatch(session.id, { type, title: `${session.module} ${type}` })
+      onPatch(session.id, { type })
     } else {
       const start = parseEditorTime(timeDraft.start, timeDraft.format, timeDraft.startPeriod)
       const end = parseEditorTime(timeDraft.end, timeDraft.format, timeDraft.endPeriod)
@@ -385,7 +389,7 @@ function SessionEditPopup({ session, anchor, modules, onClose, onPatch, onRemove
   </div>
 
   return createPortal(<section ref={popupRef} className="class-edit-popover" style={{ left: position.left, top: position.top, visibility: position.ready ? 'visible' : 'hidden' }} aria-label="Edit timetable class">
-    <header className="class-edit-heading"><div><span>CLASS DETAILS</span><h2>{session.title || session.module}</h2></div><button type="button" className="class-edit-close" onClick={onClose} aria-label="Close class details">×</button></header>
+    <header className="class-edit-heading"><div><span>CLASS DETAILS</span><h2>{session.module}</h2></div><button type="button" className="class-edit-close" onClick={onClose} aria-label="Close class details">×</button></header>
     <div className="class-edit-fields">
       <div className="class-edit-field"><div className="class-edit-field-copy"><span className="class-edit-label">Class</span><span className="class-edit-value">{session.module} {displayClassType(session.type)}</span></div></div>
       {fieldRow('module', 'Module', session.module, <select value={moduleId} aria-label="Module" onChange={(event) => setModuleId(event.target.value)}>{modules.filter((module) => module.name.trim()).map((module) => <option key={module.id} value={module.id}>{module.name}</option>)}</select>)}
@@ -479,12 +483,16 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
 
       const modulesById = new Map<string, ProposalModule>()
       const parsedSessions: ProposalSession[] = data.sessions.flatMap((item, index) => {
-        if (!item || typeof item.moduleName !== 'string' || !item.moduleName.trim()) return []
-        const moduleName = item.moduleName.trim().replace(/\s+/g, ' ')
+        if (!item || typeof item !== 'object') return []
+        const originalName = typeof item.moduleName === 'string' ? item.moduleName.trim().replace(/\s+/g, ' ') : ''
+        const stripped = stripClassType(originalName)
+        const cleanedName = stripped.name.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean).map((word) => /^[A-Z0-9]{2,4}$/.test(word) ? word : word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase()).join(' ')
+        const moduleName = cleanedName || originalName || 'Unknown module'
         const moduleId = moduleIdForName(moduleName)
         if (!modulesById.has(moduleId)) modulesById.set(moduleId, { id: moduleId, name: moduleName })
         const day = days.find((candidate) => candidate.value === item.day)
         if (!day) return []
+        const type = stripped.type ?? item.type
         return [{
           id: `parsed-session-${index + 1}`,
           day: day.value,
@@ -493,8 +501,7 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
           end: item.end,
           module: moduleName,
           moduleId,
-          type: item.type,
-          title: `${moduleName} ${item.type}`,
+          type,
           room: item.room ?? '',
         }]
       })
@@ -523,7 +530,7 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
     setProposal((current) => {
       const modules = current.modules.map((module) => module.id === id ? { ...module, [field]: value } : module)
       const updatedName = modules.find((module) => module.id === id)?.name
-      const sessions = current.sessions.map((session) => session.moduleId === id ? { ...session, module: updatedName ?? session.module, title: `${updatedName ?? session.module} ${session.type}` } : session)
+      const sessions = current.sessions.map((session) => session.moduleId === id ? { ...session, module: updatedName ?? session.module } : session)
       return { modules, sessions }
     })
   }
@@ -550,7 +557,8 @@ export function TimetableSetup({ onConfirm, existingModules, existingSessions }:
   function createSession(module: ProposalModule) {
     const id = `session-${Date.now()}`
     setModulePickerOpen(false)
-    setProposal((current) => ({ ...current, sessions: [...current.sessions, { id, title: `${module.name} TD`, day: 'MON', date: days[0].date, start: '08:30', end: '09:30', module: module.name, professor: module.instructor, moduleId: module.id, type: 'TD', room: '' }] }))
+    const monday = days.find((day) => day.value === 'MON')
+    setProposal((current) => ({ ...current, sessions: [...current.sessions, { id, day: 'MON', date: monday?.date ?? '', start: '08:30', end: '09:30', module: module.name, professor: module.instructor, moduleId: module.id, type: 'TD', room: '' }] }))
     requestAnimationFrame(() => {
       const element = [...document.querySelectorAll<HTMLElement>('[data-session-id]')].find((item) => item.dataset.sessionId === id)
       if (element) setEditAnchor({ id, element })

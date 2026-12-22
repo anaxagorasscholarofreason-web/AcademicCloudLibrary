@@ -52,7 +52,7 @@ export async function presign(method: 'PUT' | 'GET', url: string, expires: numbe
   signedUrl.searchParams.set('X-Amz-Expires', String(expires))
   for (const [name, value] of Object.entries(responseHeaders)) signedUrl.searchParams.set(name, value)
   const config = r2Config()
-  const request = await config.aws.sign(signedUrl, { method, headers }, { aws: { signQuery: true, allHeaders: method === 'PUT' } })
+  const request = await config.aws.sign(signedUrl.toString(), { method, headers, aws: { signQuery: true, allHeaders: method === 'PUT' } })
   return request.url
 }
 export async function signedR2Request(method: 'HEAD' | 'DELETE', key: string) {

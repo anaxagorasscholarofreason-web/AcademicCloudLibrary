@@ -62,3 +62,6 @@ for each row execute function public.touch_document_updated_at();
 
 -- Stale pending upload query for later cleanup:
 -- select id, r2_key from public.documents where status = 'pending' and created_at < now() - interval '24 hours';
+
+grant select, insert, update, delete on table public.documents to service_role;
+grant select on table public.timetable_sessions to service_role;

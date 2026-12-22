@@ -69,5 +69,10 @@ export function sanitizeFileName(input: string) {
 export function targetFolderIsValid(moduleId: string, section: string, folderId: string) {
   if (!moduleId || !section || !folderId) return false
   const slug = section.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-  return folderId === `${moduleId}-${slug}-01`
+  const prefix = `${moduleId}-${slug}-`
+  if (!folderId.startsWith(prefix)) return false
+  const number = folderId.slice(prefix.length)
+  if (!/^\d{2,}$/.test(number)) return false
+  const parsed = Number(number)
+  return parsed === 1 ? number === '01' : parsed >= 2 && number === String(parsed).padStart(2, '0')
 }

@@ -29,7 +29,7 @@ export function deriveModules(sessions: TimetableSession[]): Module[] {
   for (const session of sessions) grouped.set(session.moduleId, [...(grouped.get(session.moduleId) ?? []), session])
   return [...grouped].map(([id, entries], index) => {
     const sections = [...new Set(entries.map((entry) => entry.type === 'Lecture' || entry.type === 'Cours' ? 'Lectures' : entry.type === 'Project' ? 'Projects' : entry.type))]
-    return { id, name: entries[0].module, instructor: entries.find((item) => item.professor)?.professor ?? 'From your timetable', room: entries.find((item) => item.room)?.room ?? '', accent: '#ffffff', accentSoft: '#252525', symbol: moduleSymbols[index % moduleSymbols.length], sections, folders: sections.map((section) => ({ id: folderId(id, section), label: section === 'Lectures' ? 'Chapter 01' : section === 'TD' ? 'Series 01' : 'TP 01', detail: 'Empty', kind: section === 'Lectures' ? 'chapter' : section === 'TD' ? 'series' : 'practical' })) }
+    return { id, name: entries[0].module, instructor: entries.find((item) => item.professor)?.professor ?? 'From your timetable', room: entries.find((item) => item.room)?.room ?? '', accent: '#ffffff', accentSoft: '#252525', symbol: moduleSymbols[index % moduleSymbols.length], sections, folders: sections.map((section) => ({ id: folderId(id, section), label: `${section === 'Lectures' ? 'Chapter' : section === 'TD' ? 'Series' : section === 'Projects' ? 'Project' : 'TP'} 01`, detail: 'Empty', kind: section === 'Lectures' ? 'chapter' : section === 'TD' ? 'series' : 'practical' })) }
   })
 }
 export type LoadedTimetable = { sessions: TimetableSession[]; updatedAt: string }

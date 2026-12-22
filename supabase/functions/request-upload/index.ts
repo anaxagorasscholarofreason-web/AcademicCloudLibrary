@@ -22,6 +22,11 @@ Deno.serve(async (request) => {
     const { data: sessions, error: folderError } = await db.from('timetable_sessions').select('id').eq('user_id', user.id).eq('module_id', moduleId).in('type', expectedSection).limit(1)
     if (folderError) throw new Error('Could not verify the selected folder.')
     if (!sessions?.length) return json({ error: 'That folder is not part of your confirmed timetable.' }, 403)
+    if (!folderId.endsWith('-01')) {
+      const { data: folder, error: savedFolderError } = await db.from('folders').select('folder_id').eq('user_id', user.id).eq('module_id', moduleId).eq('section', section).eq('folder_id', folderId).maybeSingle()
+      if (savedFolderError) throw new Error('Could not verify the selected folder.')
+      if (!folder) return json({ error: 'That folder is not part of your library.' }, 403)
+    }
 
     const documentId = crypto.randomUUID()
     const key = `users/${user.id}/${documentId}/${fileName}`

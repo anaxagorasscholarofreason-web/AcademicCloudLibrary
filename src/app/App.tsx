@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules } from '../data/library'
 import type { Folder, Module, StudyDocument, TimetableSession } from '../data/library'
-import { createFolder, deleteDocument, documentDownloadUrl, invokeDocumentFunction, listenForDocumentChanges, listenForFolderChanges, listDocuments, listFolders, moveDocument, notifyDocumentsChanged, renameDocument, renameFolder } from '../features/documents/documentPersistence'
+import { createFolder, deleteDocument, documentDownloadUrl, invokeDocumentFunction, listenForDocumentChanges, listenForFolderChanges, listDocuments, listFolders, moveDocument, notifyDocumentsChanged, notifyFoldersChanged, renameDocument, renameFolder } from '../features/documents/documentPersistence'
 import type { StoredDocument } from '../features/documents/documentPersistence'
 import { TimetableSetup } from '../features/timetable/TimetableSetup'
 import { AuthProvider, useAuth } from '../auth/AuthContext'
@@ -358,6 +358,7 @@ function RoutedApp() {
     const newToken = await saveTimetable(sessions, timetableData.updatedAt)
     const derived = deriveModules(sessions)
     localStorage.setItem(userKey(modulesKey, timetableData.userId), JSON.stringify(derived))
+    notifyFoldersChanged()
     timetableData.setSessions(sessions); timetableData.setUpdatedAt(newToken)
     setWorkspaceRevision((revision) => revision + 1)
   }

@@ -12,11 +12,13 @@ Deno.serve(async (request) => {
     const { data: document, error } = await db.from('documents').select('id,name,mime_type,r2_key,status').eq('id', documentId).eq('user_id', user.id).maybeSingle()
     if (error || !document || document.status !== 'ready') return json({ error: 'Ready document not found.' }, 404)
     const config = r2Config()
-    const disposition = `inline; filename="${sanitizeFileName(document.name).replace(/"/g, '_')}"`
+    const fileName = sanitizeFileName(document.name)
+    const asciiFallback = fileName.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'document'
+    const disposition = `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
     const downloadUrl = await presign('GET', objectUrl(config.endpoint, config.bucket, document.r2_key), 600, {}, { 'response-content-disposition': disposition, 'response-content-type': document.mime_type })
     return json({ downloadUrl })
   } catch (error) {
     console.error('[request-download] failed', error instanceof Error ? error.message : 'Unknown error')
-    return json({ error: error instanceof Error ? error.message : 'Could not prepare the download.' }, 500)
+    return json({ error: 'Something went wrong. Please try again.' }, 500)
   }
 })

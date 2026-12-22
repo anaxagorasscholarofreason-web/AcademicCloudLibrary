@@ -3,9 +3,8 @@ import type { FormEvent } from 'react'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules } from '../data/library'
 import type { Folder, Module, StudyDocument, TimetableSession } from '../data/library'
-import { deleteDocument, documentDownloadUrl, listenForDocumentChanges, listDocuments, moveDocument, notifyDocumentsChanged, renameDocument } from '../features/documents/documentPersistence'
+import { deleteDocument, documentDownloadUrl, invokeDocumentFunction, listenForDocumentChanges, listDocuments, moveDocument, notifyDocumentsChanged, renameDocument } from '../features/documents/documentPersistence'
 import type { StoredDocument } from '../features/documents/documentPersistence'
-import { supabase } from '../lib/supabase'
 import { TimetableSetup } from '../features/timetable/TimetableSetup'
 import { AuthProvider, useAuth } from '../auth/AuthContext'
 import { AuthScreen, ProfileSetup, RecoveryScreen } from '../auth/AuthScreens'
@@ -295,10 +294,9 @@ function UploadDialog({ module, section: initialSection, timetableMode, onClose 
     try {
       setState('uploading')
       const requestUpload = async () => {
-        const { data, error: invokeError } = await supabase.functions.invoke('request-upload', { body: { fileName: file.name, mimeType: file.type, sizeBytes: file.size, moduleId: targetModule.id, section, folderId: folder.id } })
-        if (invokeError) throw new Error(invokeError.message)
-        if (!data?.uploadUrl || !data?.documentId) throw new Error(data?.error || 'Upload URL was not returned.')
-        return data as { uploadUrl: string; documentId: string }
+        const data = await invokeDocumentFunction<{ uploadUrl?: string; documentId?: string }>('request-upload', { fileName: file.name, mimeType: file.type, sizeBytes: file.size, moduleId: targetModule.id, section, folderId: folder.id }, 'Could not start the upload.')
+        if (!data.uploadUrl || !data.documentId) throw new Error('Upload URL was not returned.')
+        return { uploadUrl: data.uploadUrl, documentId: data.documentId }
       }
       let request = await requestUpload()
       const put = (url: string) => new Promise<number>((resolve, reject) => {
@@ -312,9 +310,8 @@ function UploadDialog({ module, section: initialSection, timetableMode, onClose 
       try { await put(request.uploadUrl) }
       catch (cause) { if ((cause as { status?: number }).status !== 403) throw cause; request = await requestUpload(); await put(request.uploadUrl) }
       setState('processing')
-      const { data, error: confirmError } = await supabase.functions.invoke('confirm-upload', { body: { documentId: request.documentId } })
-      if (confirmError) throw new Error(confirmError.message)
-      if (!data?.document || data.document.status !== 'ready') throw new Error(data?.error || 'The uploaded file is not ready yet.')
+      const data = await invokeDocumentFunction<{ document?: { status?: string } }>('confirm-upload', { documentId: request.documentId }, 'Could not confirm the uploaded file.')
+      if (!data.document || data.document.status !== 'ready') throw new Error('The uploaded file is not ready yet.')
       setState('done'); notifyDocumentsChanged()
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Upload failed. Please retry.'); setState('failed') }
   }

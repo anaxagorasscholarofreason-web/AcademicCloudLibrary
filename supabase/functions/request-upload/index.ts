@@ -32,6 +32,6 @@ Deno.serve(async (request) => {
     return json({ documentId, uploadUrl })
   } catch (error) {
     console.error('[request-upload] failed', error instanceof Error ? error.message : 'Unknown error')
-    return json({ error: error instanceof Error ? error.message : 'Could not start the upload.' }, 500)
+    return json({ error: 'Something went wrong. Please try again.' }, 500)
   }
 })

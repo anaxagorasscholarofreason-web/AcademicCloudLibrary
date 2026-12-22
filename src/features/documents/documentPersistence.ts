@@ -7,6 +7,21 @@ const changedEvent = 'academic-documents-changed'
 const cache = new Map<string, StoredDocument[]>()
 const inFlight = new Map<string, Promise<StoredDocument[]>>()
 
+export async function invokeDocumentFunction<T>(name: string, body: Record<string, unknown>, fallback: string): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(name, { body })
+  if (error) {
+    let message = fallback
+    try {
+      const response = error.context as { json?: () => Promise<unknown> } | undefined
+      const payload = await response?.json?.() as { error?: unknown } | undefined
+      if (typeof payload?.error === 'string' && payload.error.trim()) message = payload.error
+    } catch { /* use the caller's generic message if the response body is unavailable */ }
+    throw new Error(message)
+  }
+  if (data === null) throw new Error(fallback)
+  return data as T
+}
+
 export async function listDocuments(userId: string): Promise<StoredDocument[]> {
   const current = cache.get(userId)
   if (current) return current
@@ -25,9 +40,8 @@ export async function listDocuments(userId: string): Promise<StoredDocument[]> {
 export function notifyDocumentsChanged() { cache.clear(); window.dispatchEvent(new Event(changedEvent)) }
 export function listenForDocumentChanges(listener: () => void) { window.addEventListener(changedEvent, listener); return () => window.removeEventListener(changedEvent, listener) }
 export async function documentDownloadUrl(documentId: string): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('request-download', { body: { documentId } })
-  if (error) throw new Error(error.message)
-  if (typeof data?.downloadUrl !== 'string') throw new Error(data?.error || 'The download link was not returned.')
+  const data = await invokeDocumentFunction<{ downloadUrl?: string }>('request-download', { documentId }, 'Could not prepare the document download.')
+  if (typeof data.downloadUrl !== 'string') throw new Error('The download link was not returned.')
   return data.downloadUrl
 }
 export async function renameDocument(documentId: string, name: string) {
@@ -43,8 +57,7 @@ export async function moveDocument(documentId: string, moduleId: string, section
   notifyDocumentsChanged()
 }
 export async function deleteDocument(documentId: string) {
-  const { data, error } = await supabase.functions.invoke('delete-document', { body: { documentId } })
-  if (error) throw new Error(error.message)
-  if (!data?.deleted) throw new Error(data?.error || 'The document could not be deleted.')
+  const data = await invokeDocumentFunction<{ deleted?: boolean }>('delete-document', { documentId }, 'Could not delete the document.')
+  if (!data.deleted) throw new Error('The document could not be deleted.')
   notifyDocumentsChanged()
 }

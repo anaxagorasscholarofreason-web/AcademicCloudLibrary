@@ -18,6 +18,6 @@ Deno.serve(async (request) => {
     return json({ deleted: true })
   } catch (error) {
     console.error('[delete-document] failed', error instanceof Error ? error.message : 'Unknown error')
-    return json({ error: error instanceof Error ? error.message : 'Could not delete the document.' }, 500)
+    return json({ error: 'Something went wrong. Please try again.' }, 500)
   }
 })

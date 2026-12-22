@@ -5,7 +5,7 @@ create table if not exists public.documents (
   module_id text not null,
   section text not null,
   folder_id text not null,
-  name text not null,
+  name text not null check (char_length(name) between 1 and 180),
   mime_type text not null,
   size_bytes bigint not null check (size_bytes > 0 and size_bytes <= 52428800),
   r2_key text not null unique,
@@ -39,7 +39,7 @@ begin
     where s.user_id = new.user_id and s.module_id = new.module_id
       and (case when s.type in ('Lecture', 'Cours') then 'Lectures' when s.type = 'Project' then 'Projects' else s.type end) = expected_section
   ) then
-    raise exception 'Document folder does not belong to this user's timetable.' using errcode = '23514';
+    raise exception 'Document folder does not belong to your timetable.' using errcode = '23514';
   end if;
   new.updated_at := now();
   return new;

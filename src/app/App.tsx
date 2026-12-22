@@ -3,6 +3,9 @@ import type { FormEvent } from 'react'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules } from '../data/library'
 import type { Folder, Module, StudyDocument, TimetableSession } from '../data/library'
+import { deleteDocument, documentDownloadUrl, listenForDocumentChanges, listDocuments, moveDocument, notifyDocumentsChanged, renameDocument } from '../features/documents/documentPersistence'
+import type { StoredDocument } from '../features/documents/documentPersistence'
+import { supabase } from '../lib/supabase'
 import { TimetableSetup } from '../features/timetable/TimetableSetup'
 import { AuthProvider, useAuth } from '../auth/AuthContext'
 import { AuthScreen, ProfileSetup, RecoveryScreen } from '../auth/AuthScreens'
@@ -47,10 +50,20 @@ function useTimetableData() {
   return { sessions, setSessions, updatedAt, setUpdatedAt, loading: loading || !sessionsState || sessionsState.userId !== userId, error, reload, userId }
 }
 
-function getWorkspaceDocuments(storageKey = modulesKey): StudyDocument[] {
-  if (localStorage.getItem(storageKey)) return []
-  const activeIds = new Set(getWorkspaceModules(storageKey).map((module) => module.id))
-  return documents.filter((document) => activeIds.has(document.moduleId))
+function useUserDocuments() {
+  const { user } = useAuth()
+  const [value, setValue] = useState<StoredDocument[]>(() => user ? [] : documents.map((document) => ({ ...document, mimeType: document.kind === 'PDF' ? 'application/pdf' : 'image/jpeg', sizeBytes: 0, status: 'ready' })))
+  const [loading, setLoading] = useState(Boolean(user))
+  const [error, setError] = useState('')
+  const reload = useCallback(async () => {
+    if (!user) return
+    setLoading(true); setError('')
+    try { setValue(await listDocuments(user.id)) }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load documents.'); setValue([]) }
+    finally { setLoading(false) }
+  }, [user])
+  useEffect(() => { queueMicrotask(() => { void reload() }); return listenForDocumentChanges(() => { void reload() }) }, [reload])
+  return { documents: value, loading, error, reload }
 }
 
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
@@ -73,9 +86,8 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
 
 function getModule(id?: string, storageKey = modulesKey) { return getWorkspaceModules(storageKey).find((module) => module.id === id) }
 function getFolder(module: Module, folderId?: string) { return module.folders.find((folder) => folder.id === folderId) }
-function getDocumentsForModule(moduleId: string, storageKey = modulesKey) { return getWorkspaceDocuments(storageKey).filter((document) => document.moduleId === moduleId) }
-function getFolderDetail(folderId: string) {
-  const count = documents.filter((document) => document.folderId === folderId).length
+function getFolderDetail(folderId: string, source: StudyDocument[] = documents) {
+  const count = source.filter((document) => document.folderId === folderId).length
   return count === 0 ? 'Empty' : `${count} ${count === 1 ? 'document' : 'documents'}`
 }
 
@@ -132,8 +144,8 @@ function SectionHeading({ eyebrow, title, description, action }: { eyebrow?: str
 }
 
 function ModuleCard({ module }: { module: Module }) {
-  const { user } = useAuth(); const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
-  const count = getDocumentsForModule(module.id, storageKey).length
+  const docs = useUserDocuments().documents
+  const count = docs.filter((document) => document.moduleId === module.id).length
   return <Link to={`/module/${module.id}`} className="module-card">
     <div className="module-card-top"><span className="module-symbol">{module.symbol}</span><span className="card-arrow"><Icon name="arrow" size={16}/></span></div>
     <div className="module-card-copy"><h3>{module.name}</h3><p>{count} documents <span>·</span> {module.sections.length} sections</p></div>
@@ -153,7 +165,8 @@ function HomePage() {
   const { profile, user, profileLoading } = useAuth()
   const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
   const firstName = (profile?.full_name || String(user?.user_metadata.full_name ?? user?.user_metadata.name ?? user?.email ?? 'there')).trim().split(/\s+/)[0] || 'there'
-  const recent = [...getWorkspaceDocuments(storageKey)].slice(0, 4)
+  const { documents: userDocuments, loading, error, reload } = useUserDocuments()
+  const recent = [...userDocuments].slice(0, 4)
   return <>
     <section className="welcome-panel">
       <div className="welcome-orbit orbit-one"/><div className="welcome-orbit orbit-two"/>
@@ -161,28 +174,31 @@ function HomePage() {
       <div className="welcome-art" aria-hidden="true"><div className="art-back-sheet"/><div className="art-paper"><span/><span/><span/><i>∫</i></div><div className="art-badge"><Icon name="file" size={16}/><span>8 pages</span></div></div>
     </section>
     <div className="content-section modules-section"><div className="section-title-row"><div><p className="eyebrow">YOUR SEMESTER</p><h2>Pick a module</h2></div><Link className="subtle-link" to="/library">All modules <Icon name="arrow" size={15}/></Link></div><div className="module-grid">{getWorkspaceModules(storageKey).map((module) => <ModuleCard key={module.id} module={module}/>)}</div></div>
-    <div className="content-section recent-section"><div className="section-title-row"><div><p className="eyebrow">RECENTLY ADDED</p><h2>Continue where you left off</h2></div><Link className="subtle-link" to="/library">View all <Icon name="arrow" size={15}/></Link></div><div className="document-list">{recent.map((document) => <DocumentRow key={document.id} document={document}/>)}</div></div>
+    <div className="content-section recent-section"><div className="section-title-row"><div><p className="eyebrow">RECENTLY ADDED</p><h2>Continue where you left off</h2></div><Link className="subtle-link" to="/library">View all <Icon name="arrow" size={15}/></Link></div>{error && <p className="auth-error">{error} <button onClick={() => void reload()}>Retry</button></p>}{loading ? <p>Loading documents…</p> : <div className="document-list">{recent.map((document) => <DocumentRow key={document.id} document={document}/>)}</div>}</div>
   </>
 }
 
 function LibraryPage() {
   const { user } = useAuth(); const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
+  const { documents: userDocuments, loading: documentsLoading, error: documentsError, reload: reloadDocuments } = useUserDocuments()
   const [filter, setFilter] = useState('')
   const workspaceModules = getWorkspaceModules(storageKey)
   const filtered = workspaceModules.filter((module) => module.name.toLowerCase().includes(filter.toLowerCase()))
   const sectionCount = workspaceModules.reduce((total, module) => total + module.sections.length, 0)
-  return <><SectionHeading eyebrow="YOUR STUDY SPACE" title="My library" description="A home for everything you learn, organized by module." action={<label className="library-filter"><Icon name="search" size={16}/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter modules"/></label>}/><div className="library-overview"><div><strong>{workspaceModules.length.toString().padStart(2, '0')}</strong><span>modules</span></div><div><strong>{sectionCount.toString().padStart(2, '0')}</strong><span>sections</span></div><div><strong>{getWorkspaceDocuments(storageKey).length.toString().padStart(2, '0')}</strong><span>documents</span></div><div className="overview-note"><span className="preview-dot"/> {localStorage.getItem(storageKey) ? 'Your structure' : 'Sample content'}</div></div><div className="module-grid library-grid">{filtered.map((module) => <ModuleCard key={module.id} module={module}/>)}</div>{filtered.length === 0 && <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No modules found</h3><p>Try a different name or course code.</p></div>}<div className="library-footnote"><span className="info-mark">i</span><span>Modules are organized from your academic structure. You can keep sections empty and add material whenever you're ready.</span></div></>
+  return <><SectionHeading eyebrow="YOUR STUDY SPACE" title="My library" description="A home for everything you learn, organized by module." action={<label className="library-filter"><Icon name="search" size={16}/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter modules"/></label>}/><div className="library-overview"><div><strong>{workspaceModules.length.toString().padStart(2, '0')}</strong><span>modules</span></div><div><strong>{sectionCount.toString().padStart(2, '0')}</strong><span>sections</span></div><div><strong>{documentsLoading ? '…' : userDocuments.length.toString().padStart(2, '0')}</strong><span>documents</span></div><div className="overview-note"><span className="preview-dot"/> {localStorage.getItem(storageKey) ? 'Your structure' : 'Sample content'}</div></div>{documentsError && <p className="auth-error">Documents could not be loaded: {documentsError} <button onClick={() => void reloadDocuments()}>Retry</button></p>}<div className="module-grid library-grid">{filtered.map((module) => <ModuleCard key={module.id} module={module}/>)}</div>{filtered.length === 0 && <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No modules found</h3><p>Try a different name or course code.</p></div>}<div className="library-footnote"><span className="info-mark">i</span><span>Modules are organized from your academic structure. You can keep sections empty and add material whenever you're ready.</span></div></>
 }
 
 function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
+  const { documents: userDocuments } = useUserDocuments()
   const symbol = folder.kind === 'chapter' ? '▤' : folder.kind === 'series' ? '≋' : '⌁'
-  return <Link className="folder-card" to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-icon">{symbol}</span><span className="folder-copy"><b>{folder.label}</b><small>{getFolderDetail(folder.id)}</small></span><Icon name="arrow" size={15}/></Link>
+  return <Link className="folder-card" to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-icon">{symbol}</span><span className="folder-copy"><b>{folder.label}</b><small>{getFolderDetail(folder.id, userDocuments)}</small></span><Icon name="arrow" size={15}/></Link>
 }
 
 function ModulePage() {
   const { moduleId } = useParams()
   const { user } = useAuth(); const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
   const module = getModule(moduleId, storageKey)
+  const { documents: userDocuments, loading: documentsLoading, error: documentsError, reload: reloadDocuments } = useUserDocuments()
   const [selectedSections, setSelectedSections] = useState<Record<string, string>>({})
   const sectionKey = moduleId ?? ''
   const section = selectedSections[sectionKey] ?? module?.sections[0] ?? 'Lectures'
@@ -190,7 +206,7 @@ function ModulePage() {
   const [showUpload, setShowUpload] = useState(false)
   if (!module) return <NotFound/>
   const folders = module.folders.filter((folder) => section === 'Lectures' ? folder.kind === 'chapter' : section === 'TD' ? folder.kind === 'series' : folder.kind === 'practical')
-  const sectionDocs = documents.filter((document) => document.moduleId === module.id && document.section === section)
+  const sectionDocs = userDocuments.filter((document) => document.moduleId === module.id && document.section === section)
   return <>
     <div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><span>{module.name}</span></div>
     <section className="module-hero"><div className="module-hero-copy"><p className="eyebrow">SEMESTER 1</p><h1>{module.name}</h1><p>{module.instructor} <span>·</span> {module.room}</p></div><button className="primary-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={17}/> Add material</button></section>
@@ -198,31 +214,44 @@ function ModulePage() {
     <div className="section-title-row folder-heading"><div><p className="eyebrow">{section.toUpperCase()} MATERIAL</p><h2>{section === 'Lectures' ? 'Chapters' : section === 'TD' ? 'Problem series' : section === 'Projects' ? 'Projects' : 'Practical work'}</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="plus" size={16}/> Add {section === 'TD' ? 'series' : section === 'Lectures' ? 'chapter' : section === 'Projects' ? 'project' : 'TP'}</button></div>
     <div className="folder-grid">{folders.map((folder) => <FolderCard key={folder.id} folder={folder} module={module}/>)}</div>
     <div className="section-title-row documents-heading"><div><p className="eyebrow">IN THIS SECTION</p><h2>Recent documents</h2></div><button className="quiet-button" onClick={() => setShowUpload(true)}><Icon name="upload" size={15}/> Upload</button></div>
-    {sectionDocs.length ? <div className="document-list">{sectionDocs.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="inline-empty"><span className="empty-symbol">▤</span><p>No documents here yet. Add your first {section.toLowerCase()} notes when you’re ready.</p><button className="text-link" onClick={() => setShowUpload(true)}>Add a document <Icon name="arrow" size={15}/></button></div>}
-    {showUpload && <UploadDialog module={module} onClose={() => setShowUpload(false)}/>}
+    {documentsError ? <p className="auth-error">Documents could not be loaded: {documentsError} <button onClick={() => void reloadDocuments()}>Retry</button></p> : documentsLoading ? <p>Loading documents…</p> : sectionDocs.length ? <div className="document-list">{sectionDocs.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="inline-empty"><span className="empty-symbol">▤</span><p>No documents here yet. Add your first {section.toLowerCase()} notes when you’re ready.</p><button className="text-link" onClick={() => setShowUpload(true)}>Add a document <Icon name="arrow" size={15}/></button></div>}
+    {showUpload && <UploadDialog module={module} section={section} onClose={() => setShowUpload(false)}/>}
   </>
 }
 
 function FolderPage() {
   const { moduleId, folderId } = useParams()
   const { user } = useAuth(); const module = getModule(moduleId, user ? userKey(modulesKey, user.id) : modulesKey)
+  const { documents: userDocuments, loading: documentsLoading, error: documentsError, reload: reloadDocuments } = useUserDocuments()
   if (!module) return <NotFound/>
   const folder = getFolder(module, folderId)
   if (!folder) return <NotFound/>
-  const folderDocs = documents.filter((document) => document.folderId === folder.id)
-  return <><div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><Link to={`/module/${module.id}`}>{module.name}</Link><span>/</span><span>{folder.label}</span></div><SectionHeading eyebrow={folder.kind.toUpperCase()} title={folder.label} description={`${module.name} · ${getFolderDetail(folder.id)}`}/><div className="section-title-row documents-heading"><div><p className="eyebrow">YOUR MATERIAL</p><h2>Documents</h2></div><Link to={`/module/${module.id}`} className="quiet-button"><Icon name="back" size={15}/> Back to module</Link></div>{folderDocs.length ? <div className="document-list">{folderDocs.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="inline-empty"><span className="empty-symbol">▤</span><p>This folder is ready for your notes.</p></div>}</>
+  const folderDocs = userDocuments.filter((document) => document.folderId === folder.id)
+  return <><div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><Link to={`/module/${module.id}`}>{module.name}</Link><span>/</span><span>{folder.label}</span></div><SectionHeading eyebrow={folder.kind.toUpperCase()} title={folder.label} description={`${module.name} · ${getFolderDetail(folder.id, userDocuments)}`}/><div className="section-title-row documents-heading"><div><p className="eyebrow">YOUR MATERIAL</p><h2>Documents</h2></div><Link to={`/module/${module.id}`} className="quiet-button"><Icon name="back" size={15}/> Back to module</Link></div>{documentsError ? <p className="auth-error">{documentsError} <button onClick={() => void reloadDocuments()}>Retry</button></p> : documentsLoading ? <p>Loading documents…</p> : folderDocs.length ? <div className="document-list">{folderDocs.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="inline-empty"><span className="empty-symbol">▤</span><p>This folder is ready for your notes.</p></div>}</>
 }
 
 function DocumentPage() {
   const { documentId } = useParams()
   const { user } = useAuth(); const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
-  const document = getWorkspaceDocuments(storageKey).find((item) => item.id === documentId)
+  const { documents: userDocuments, loading, error, reload } = useUserDocuments()
+  const document = userDocuments.find((item) => item.id === documentId) as StoredDocument | undefined
+  const [url, setUrl] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [moveModuleId, setMoveModuleId] = useState('')
+  const [moveSection, setMoveSection] = useState('')
+  const activeDocumentId = document?.id
+  useEffect(() => { if (activeDocumentId) void documentDownloadUrl(activeDocumentId).then(setUrl).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : 'Could not open this document.')) }, [activeDocumentId])
+  if (loading) return <div className="empty-state">Loading document…</div>
+  if (error) return <div className="empty-state"><h3>Documents could not be loaded</h3><p>{error}</p><button className="quiet-button" onClick={() => void reload()}>Retry</button></div>
   if (!document) return <NotFound/>
   const module = getModule(document.moduleId, storageKey)
   if (!module) return <NotFound/>
   const folder = getFolder(module, document.folderId)
   if (!folder) return <NotFound/>
-  return <><div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><Link to={`/module/${module.id}`}>{module.name}</Link><span>/</span><Link to={`/module/${module.id}/folder/${folder.id}`}>{folder.label}</Link><span>/</span><span>{document.title}</span></div><div className="document-header"><div><p className="eyebrow">{document.section.toUpperCase()}</p><h1>{document.title}</h1><p>{document.kind} <span>·</span> {document.pages} pages <span>·</span> Added {document.updated}</p></div><Link className="quiet-button" to={`/module/${module.id}/folder/${folder.id}`}><Icon name="back" size={15}/> Back</Link></div><div className="preview-layout"><div className="preview-page"><div className="preview-toolbar"><span><Icon name="file" size={15}/> {document.title}</span><span>Page 1 of {document.pages} <span className="preview-zoom">− &nbsp; 100% &nbsp; +</span></span></div><div className="paper-preview"><div className="paper-topline">{module.name.toUpperCase()}</div><h2>{document.title}</h2><p className="paper-subtitle">{document.section} · Semester 1</p><div className="paper-rule"/><p>{document.description}</p><div className="paper-formula">{module.id === 'calculus' ? 'lim  f(x) = L' : module.id === 'physics' ? 'T = 2π √(L / g)' : module.id === 'electronics' ? 'Σ Iᵢ = 0   ·   Σ Vᵢ = 0' : 'T(n) = O(n log n)'}</div><div className="paper-lines"><i/><i/><i/><i/><i/><i/></div><div className="paper-note">Class notes · {document.updated}</div></div></div><aside className="document-info"><p className="eyebrow">DOCUMENT DETAILS</p><h3>About this material</h3><p>{document.description}</p><div className="detail-divider"/><dl><dt>Module</dt><dd>{module.name}</dd><dt>Section</dt><dd>{document.section}</dd><dt>Folder</dt><dd>{folder.label}</dd><dt>Format</dt><dd>{document.kind}</dd><dt>Pages</dt><dd>{document.pages}</dd></dl><div className="local-info"><span className="preview-dot"/> Sample preview</div></aside></div></>
+  const targetModule = getWorkspaceModules(storageKey).find((item) => item.id === moveModuleId) ?? module
+  const targetSection = moveSection || targetModule.sections[0] || document.section
+  const targetFolder = targetModule.folders.find((entry) => targetSection === 'Lectures' ? entry.kind === 'chapter' : targetSection === 'TD' ? entry.kind === 'series' : entry.kind === 'practical')
+  return <><div className="breadcrumbs"><Link to="/library">My library</Link><span>/</span><Link to={`/module/${module.id}`}>{module.name}</Link><span>/</span><Link to={`/module/${module.id}/folder/${folder.id}`}>{folder.label}</Link><span>/</span><span>{document.title}</span></div><div className="document-header"><div><p className="eyebrow">{document.section.toUpperCase()}</p><h1>{document.title}</h1><p>{document.mimeType} <span>·</span> {(document.sizeBytes / (1024 * 1024)).toFixed(1)} MB <span>·</span> Added {document.updated}</p></div><div><button className="quiet-button" onClick={() => { const value = window.prompt('Rename document', document.title); if (value) void renameDocument(document.id, value).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : 'Rename failed.')) }}>Rename</button> <button className="quiet-button" onClick={() => { if (window.confirm(`Delete ${document.title}?`)) void deleteDocument(document.id).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : 'Delete failed.')) }}>Delete</button> <Link className="quiet-button" to={`/module/${module.id}/folder/${folder.id}`}><Icon name="back" size={15}/> Back</Link></div></div>{actionError && <p className="auth-error">{actionError}</p>}<div className="preview-layout"><div className="preview-page"><div className="preview-toolbar"><span><Icon name="file" size={15}/> {document.title}</span><a href={url} target="_blank" rel="noreferrer">Download</a></div>{url ? (document.mimeType === 'application/pdf' || document.mimeType.startsWith('image/') ? <iframe title={`Preview ${document.title}`} src={url} style={{ width: '100%', minHeight: '70vh', border: 0 }}/> : <div className="inline-empty"><p>Preview is not available for this file type.</p><a className="primary-button" href={url} download={document.title}>Download file</a></div>) : <p>{actionError || 'Preparing secure preview…'}</p>}</div><aside className="document-info"><p className="eyebrow">DOCUMENT DETAILS</p><h3>{document.title}</h3><dl><dt>Module</dt><dd>{module.name}</dd><dt>Section</dt><dd>{document.section}</dd><dt>Folder</dt><dd>{folder.label}</dd><dt>Format</dt><dd>{document.mimeType}</dd><dt>Size</dt><dd>{(document.sizeBytes / (1024 * 1024)).toFixed(1)} MB</dd></dl><label>Move module<select value={moveModuleId || module.id} onChange={(event) => { const selected = getWorkspaceModules(storageKey).find((item) => item.id === event.target.value); setMoveModuleId(event.target.value); setMoveSection(selected?.sections[0] ?? '') }}>{getWorkspaceModules(storageKey).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Move section<select value={targetSection} onChange={(event) => setMoveSection(event.target.value)}>{targetModule.sections.map((item) => <option key={item}>{item}</option>)}</select></label><button className="quiet-button" disabled={!targetFolder || (targetModule.id === document.moduleId && targetSection === document.section)} onClick={() => { if (targetFolder) void moveDocument(document.id, targetModule.id, targetSection, targetFolder.id).catch((cause: unknown) => setActionError(cause instanceof Error ? cause.message : 'Move failed.')) }}>Move to section</button><div className="local-info"><span className="sync-dot"/> Backed up</div></aside></div></>
 }
 
 function displayTimetableType(type: string) { return type === 'Lecture' || type === 'Cours' ? 'Cours' : type }
@@ -238,17 +267,59 @@ function TimetablePage({ data }: { data: ReturnType<typeof useTimetableData> }) 
 
 function SearchPage() {
   const { user } = useAuth(); const storageKey = user ? userKey(modulesKey, user.id) : modulesKey
+  const { documents: userDocuments } = useUserDocuments()
   const location = useLocation()
   const query = new URLSearchParams(location.search).get('q') ?? ''
-  const results = useMemo(() => { const needle = query.toLowerCase(); return getWorkspaceDocuments(storageKey).filter((document) => `${document.title} ${document.description} ${getModule(document.moduleId, storageKey)?.name} ${document.section}`.toLowerCase().includes(needle)) }, [query, storageKey])
-  return <><div className="breadcrumbs"><Link to="/">Home</Link><span>/</span><span>Search</span></div><SectionHeading eyebrow="LIBRARY SEARCH" title="Search results" description={query ? <>Showing matches for <strong className="query-emphasis">“{query}”</strong></> : 'Search your documents by name, module, or topic.'}/><p className="result-count">{results.length} {results.length === 1 ? 'document' : 'documents'} found</p>{results.length ? <div className="document-list">{results.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No matches yet</h3><p>Try a module name, topic, or a few different words.</p></div>}<p className="search-note">Content search is using sample document descriptions in this prototype.</p></>
+  const results = useMemo(() => { const needle = query.toLowerCase(); return userDocuments.filter((document) => `${document.title} ${document.description} ${getModule(document.moduleId, storageKey)?.name} ${document.section}`.toLowerCase().includes(needle)) }, [query, storageKey, userDocuments])
+  return <><div className="breadcrumbs"><Link to="/">Home</Link><span>/</span><span>Search</span></div><SectionHeading eyebrow="LIBRARY SEARCH" title="Search results" description={query ? <>Showing matches for <strong className="query-emphasis">“{query}”</strong></> : 'Search your documents by name, module, or topic.'}/><p className="result-count">{results.length} {results.length === 1 ? 'document' : 'documents'} found</p>{results.length ? <div className="document-list">{results.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No matches yet</h3><p>Try a module name, topic, or a few different words.</p></div>}<p className="search-note">Search matches document names, modules, and sections.</p></>
 }
 
-function UploadDialog({ module, timetableMode, onClose }: { module?: Module; timetableMode?: boolean; onClose: () => void }) {
-  const [fileName, setFileName] = useState('')
-  const [notice, setNotice] = useState(false)
+function UploadDialog({ module, section: initialSection, timetableMode, onClose }: { module?: Module; section?: string; timetableMode?: boolean; onClose: () => void }) {
+  const { user } = useAuth()
+  const availableModules = getWorkspaceModules(user ? userKey(modulesKey, user.id) : modulesKey)
+  const [moduleId, setModuleId] = useState(module?.id ?? availableModules[0]?.id ?? '')
+  const targetModule = availableModules.find((item) => item.id === moduleId) ?? module
+  const [section, setSection] = useState(initialSection ?? targetModule?.sections[0] ?? 'Lectures')
+  const [file, setFile] = useState<File | null>(null)
+  const [state, setState] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'failed'>('idle')
+  const [progress, setProgress] = useState(0)
+  const [error, setError] = useState('')
   const heading = timetableMode ? 'Add your timetable' : 'Add study material'
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}><section className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><div className="dialog-top"><div><p className="eyebrow">{timetableMode ? 'TIMETABLE SETUP' : module?.name ?? 'YOUR LIBRARY'}</p><h2 id="upload-title">{heading}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><p className="dialog-description">{timetableMode ? 'Choose a PDF or image of your weekly schedule. You’ll be able to review it before anything is organized.' : 'Choose a PDF or add photos of your notes. Your material stays on this device in this prototype.'}</p><label className="dropzone"><input type="file" accept={timetableMode ? 'application/pdf,image/*' : 'application/pdf,image/*'} multiple={!timetableMode} onChange={(event) => { const files = [...(event.target.files ?? [])]; setFileName(files.length > 1 ? `${files.length} photos selected` : files[0]?.name ?? '') }}/><span className="drop-icon"><Icon name="upload" size={20}/></span><b>{fileName || 'Drop a file here or browse'}</b><small>{timetableMode ? 'PDF or image · up to 20 MB' : 'PDF or images · PDF recommended for clear notes'}</small><span className="browse-button">Browse files</span></label>{!timetableMode && <div className="suggestion-row"><span>✦</span><p><b>PDF works best</b><small>One tidy file is easier to browse and review.</small></p></div>}<div className="dialog-actions"><button className="quiet-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={!fileName} onClick={() => setNotice(true)}>{notice ? 'Ready for prototype review' : 'Continue'}<Icon name="arrow" size={15}/></button></div>{notice && <p className="prototype-notice">This is a clickable prototype; files aren’t saved yet.</p>}</section></div>
+  const folder = targetModule?.folders.find((entry) => section === 'Lectures' ? entry.kind === 'chapter' : section === 'TD' ? entry.kind === 'series' : entry.kind === 'practical')
+  async function startUpload() {
+    if (!file || !user || !targetModule || !folder) { setError('Choose a valid module folder and sign in.'); setState('failed'); return }
+    const allowed = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'])
+    if (!allowed.has(file.type)) { setError('Unsupported type. Choose PDF, PNG, JPG, WebP, DOCX, PPTX, or XLSX.'); setState('failed'); return }
+    if (!file.size || file.size > 50 * 1024 * 1024) { setError('File size must be between 1 byte and 50 MB.'); setState('failed'); return }
+    setError('')
+    try {
+      setState('uploading')
+      const requestUpload = async () => {
+        const { data, error: invokeError } = await supabase.functions.invoke('request-upload', { body: { fileName: file.name, mimeType: file.type, sizeBytes: file.size, moduleId: targetModule.id, section, folderId: folder.id } })
+        if (invokeError) throw new Error(invokeError.message)
+        if (!data?.uploadUrl || !data?.documentId) throw new Error(data?.error || 'Upload URL was not returned.')
+        return data as { uploadUrl: string; documentId: string }
+      }
+      let request = await requestUpload()
+      const put = (url: string) => new Promise<number>((resolve, reject) => {
+        const xhr = new XMLHttpRequest(); xhr.open('PUT', url); xhr.setRequestHeader('Content-Type', file.type)
+        xhr.upload.onprogress = (event) => { if (event.lengthComputable) setProgress(Math.round(event.loaded / event.total * 100)) }
+        xhr.onload = () => xhr.status >= 200 && xhr.status < 300 ? resolve(xhr.status) : reject(Object.assign(new Error(`Storage upload failed (${xhr.status}).`), { status: xhr.status }))
+        xhr.onerror = () => reject(new Error('Network error during upload. Check your connection and retry.'))
+        xhr.onabort = () => reject(new Error('Upload was interrupted. Retry when you are online.'))
+        xhr.send(file)
+      })
+      try { await put(request.uploadUrl) }
+      catch (cause) { if ((cause as { status?: number }).status !== 403) throw cause; request = await requestUpload(); await put(request.uploadUrl) }
+      setState('processing')
+      const { data, error: confirmError } = await supabase.functions.invoke('confirm-upload', { body: { documentId: request.documentId } })
+      if (confirmError) throw new Error(confirmError.message)
+      if (!data?.document || data.document.status !== 'ready') throw new Error(data?.error || 'The uploaded file is not ready yet.')
+      setState('done'); notifyDocumentsChanged()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Upload failed. Please retry.'); setState('failed') }
+  }
+  const busy = state === 'uploading' || state === 'processing'
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}><section className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><div className="dialog-top"><div><p className="eyebrow">{timetableMode ? 'TIMETABLE SETUP' : targetModule?.name ?? 'YOUR LIBRARY'}</p><h2 id="upload-title">{heading}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><p className="dialog-description">{timetableMode ? 'Choose a PDF or image of your weekly schedule.' : 'Upload one file to your private library. It is backed up only after processing completes.'}</p>{!timetableMode && <><label>Module <select disabled={Boolean(module)} value={moduleId} onChange={(event) => { setModuleId(event.target.value); const next = availableModules.find((item) => item.id === event.target.value); setSection(next?.sections[0] ?? 'Lectures') }}>{availableModules.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Section <select value={section} onChange={(event) => setSection(event.target.value)}>{(targetModule?.sections ?? []).map((item) => <option key={item}>{item}</option>)}</select></label></>}<label className="dropzone"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,.xlsx" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState('idle'); setError('') }}/><span className="drop-icon"><Icon name="upload" size={20}/></span><b>{file?.name || 'Choose a file'}</b><small>PDF, PNG, JPG, WebP, DOCX, PPTX, XLSX · up to 50 MB</small><span className="browse-button">Browse files</span></label>{state === 'uploading' && <p>Uploading… {progress}%</p>}{state === 'processing' && <p>Checking storage and confirming backup…</p>}{state === 'done' && <p className="local-info"><span className="sync-dot"/> Saved to your library</p>}{error && <p className="auth-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="quiet-button" onClick={onClose} disabled={busy}>Cancel</button>{state === 'done' ? <button className="primary-button" onClick={onClose}>Done</button> : <button className="primary-button" disabled={!file || busy} onClick={() => void startUpload()}>{state === 'failed' ? 'Retry upload' : busy ? 'Please wait…' : 'Upload'}<Icon name="arrow" size={15}/></button>}</div></section></div>
 }
 
 function NotFound() { return <div className="not-found"><span className="empty-symbol">404</span><h1>That page isn’t here.</h1><p>Choose a module or head back to your library.</p><Link to="/library" className="primary-button">Open my library <Icon name="arrow" size={15}/></Link></div> }

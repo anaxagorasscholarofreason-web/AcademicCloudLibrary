@@ -1,62 +1,44 @@
 # Project status
 
-## Current phase
+## Where the app is
 
-Phase 2 — timetable setup prototype in progress. The review flow uses sample
-recognition results; real timetable recognition is not connected.
-
-## Architecture
-
-- React and TypeScript, bundled by Vite.
-- React Router handles home, library, module, folder, document, timetable, and
-  search routes.
-- Mock academic data lives in `src/data/library.ts`.
-- Confirmed timetable structure is stored in this browser's localStorage. This is
-  temporary prototype persistence for small metadata, not the planned offline
-  database or cloud synchronization.
-- Styling is responsive CSS with Tailwind available for future components.
-- No backend, cloud sync, or document persistence yet.
+Academic Cloud Library is a React + TypeScript study library with Supabase Auth, per-user profiles, and a confirmed timetable stored in Supabase. The timetable builds each user's module and section list. Each section currently has one generated folder. The same IDs are now used to attach uploaded documents.
 
 ## Implemented
 
-- Dark, focused study-space visual direction for desktop and mobile.
-- Home with module cards and recent documents.
-- Library with module filtering and empty-result state.
-- Module views with Lectures, TD, and TP tabs, folders, and document lists.
-- Folder navigation and sample document preview/detail pages.
-- Timetable week view using sample classes.
-- Search by document title, module, section, and sample content description.
-- Upload and timetable import dialogs with file selection UI.
-- Mobile bottom navigation and responsive layouts.
-- Timetable setup flow with PDF/image selection, proposal editing, module and
-  class-session editing, and confirmation.
-- Confirmed modules, sections, initial empty folders, and schedule persist in
-  localStorage and replace the sample structure in the library.
+- Google and email sign-in, profile setup, and user-specific profile display.
+- Per-user timetable loading and saving, with editable sessions and persisted module names, types, rooms, and timetable structure.
+- Private document metadata in Supabase and private file bytes in Cloudflare R2.
+- Authenticated Edge Functions for upload URL creation, upload confirmation, secure preview/download URLs, and deletion.
+- Document listing, upload progress and retry, rename, move, preview, download, and confirmed deletion in the existing library UI.
+- The timetable recognition function remains separate and unchanged.
 
-## Prototype limits
+## Document storage flow
 
-- File selection does not save or upload files.
-- Timetable file contents are not parsed; the review screen clearly identifies
-  its entries as a sample proposal or the current saved structure.
-- The selected timetable file is not uploaded or stored.
-- Search reads mock descriptions; there is no document indexing or AI.
-- Before confirmation, timetable cards and dates are demonstration data.
-- Confirmed structure is stored only in browser localStorage. Document files are
-  not stored locally or backed up in the cloud.
+The browser asks Supabase for a five-minute presigned R2 PUT URL, uploads the file directly, then asks the function to verify its stored size and mark its metadata `ready`. Only ready documents appear in the signed-in library. R2 object keys and credentials stay inside the Edge Functions; downloads use ten-minute presigned GET URLs. The R2 bucket must remain private.
 
-## Decisions
+The `documents` table stores the owner, module ID, section, generated folder ID, name, MIME type, size, R2 key, status, and timestamps. Modules and folders are derived from the owner's confirmed timetable, so the database validates folder targets against that user's timetable session rows.
 
-- Keep Phase 1 frontend-only and use realistic mock data.
-- Keep timetable recognition and AI as suggestions students can review.
-- Plan offline-first local saving before cloud sync; never report cloud backup
-  until synchronization succeeds.
-- Revisit cloud limits and document-processing choices when those phases begin.
+## Required configuration
 
-## Next tasks
+Configure these Supabase Edge Function secrets in the Supabase dashboard:
 
-1. Add real timetable PDF/image extraction and recognition, with clear
-   uncertainty and user review.
-2. Improve schedule editing and validation; decide how students revise or reset
-   a confirmed structure.
-3. Later phases: authentication, cloud storage, document tools, and offline
-   synchronization.
+- `R2_ACCOUNT_ID`
+- `R2_ACCESS_KEY_ID`
+- `R2_SECRET_ACCESS_KEY`
+- `R2_BUCKET`
+
+The functions also use Supabase's function-provided `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`. R2 secrets are server-side only and must not be added to Vite variables or `.env.example`.
+
+In Cloudflare R2, add bucket CORS for the deployed app origin and local app origin. Allow `PUT` and `GET`, and allow the `Content-Type` request header. The browser sends PUTs to presigned object URLs and previews files through presigned GET URLs. Do not enable public bucket access.
+
+## Database and function rollout
+
+Apply `supabase/migrations/202612200003_documents.sql` through the Supabase migration workflow. Deploy the `request-upload`, `confirm-upload`, `request-download`, and `delete-document` functions. Configure secrets before testing uploads. No database or deployment action was run while implementing this feature.
+
+## Remaining checks
+
+- Configure the real Supabase function secrets and R2 bucket CORS in the project dashboard.
+- Apply the documents migration and deploy the four document functions.
+- Manually verify upload, preview/download, rename, move, delete, and rejected file types/sizes in the connected Supabase project.
+- Verify the deployed R2 API token is scoped to the intended private bucket.

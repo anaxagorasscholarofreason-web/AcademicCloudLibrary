@@ -12,6 +12,7 @@ import { AuthScreen, ProfileSetup, RecoveryScreen } from '../auth/AuthScreens'
 import { deriveModules, loadTimetable, saveTimetable } from '../features/timetable/timetablePersistence'
 import { TIMETABLE_FIRST_HOUR, TIMETABLE_LAST_HOUR, TIMETABLE_PIXELS_PER_HOUR, TIMETABLE_PIXELS_PER_MINUTE, timetableMinutes } from '../features/timetable/timeGeometry'
 import { folderId } from '../features/timetable/libraryFromTimetable'
+import { supabase } from '../lib/supabase'
 
 const modulesKey = 'academic-cloud-library-structure'
 const userKey = (base: string, userId: string) => `${base}:${userId}`
@@ -123,7 +124,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
         <nav className="module-nav" aria-label="Your modules">
           {getWorkspaceModules(storageKey).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot"/><span>{module.name}</span></NavLink>)}
         </nav>
-        <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> Prototype mode</div><div className="profile">{profile?.avatar_url ? <img className="avatar" src={profile.avatar_url} alt=""/> : <span className="avatar">{initials}</span>}<span><b>{identityName}</b><small>{user?.email ?? 'Signed in'}</small></span><span className="profile-more">···</span></div></div>
+        <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> Prototype mode</div><Link to="/profile" className="profile profile-link">{profile?.avatar_url ? <img className="avatar" src={profile.avatar_url} alt=""/> : <span className="avatar">{initials}</span>}<span><b>{identityName}</b><small>{user?.email ?? 'Signed in'}</small></span><span className="profile-more">···</span></Link></div>
       </aside>
       <div className="main-column">
         <header className="topbar">
@@ -131,7 +132,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
           <form className="search-box" onSubmit={submitSearch}>
             <Icon name="search" size={17}/><input aria-label="Search your library" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your library..."/><kbd>↵</kbd>
           </form>
-          <div className="top-actions"><span className="cloud-status"><span className={localStorage.getItem(storageKey) ? 'sync-dot' : 'preview-dot'}/>{localStorage.getItem(storageKey) ? 'Structure saved' : 'Preview data'}</span><button className="icon-button mobile-upload" aria-label="Upload a document" onClick={onUpload}><Icon name="plus"/></button><span className="avatar avatar-small" aria-label={identityName}>{profile?.avatar_url ? <img src={profile.avatar_url} alt=""/> : initials}</span></div>
+          <div className="top-actions"><span className="cloud-status"><span className={localStorage.getItem(storageKey) ? 'sync-dot' : 'preview-dot'}/>{localStorage.getItem(storageKey) ? 'Structure saved' : 'Preview data'}</span><button className="icon-button mobile-upload" aria-label="Upload a document" onClick={onUpload}><Icon name="plus"/></button><Link to="/profile" className="avatar avatar-small profile-avatar-link" aria-label="Open profile">{profile?.avatar_url ? <img src={profile.avatar_url} alt=""/> : initials}</Link></div>
         </header>
         <main className="main-content" key={location.pathname}>{children}</main>
         <nav className="mobile-nav" aria-label="Mobile navigation">
@@ -427,6 +428,57 @@ function UploadDialog({ module, section: initialSection, initialFolderId, initia
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}><section className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><div className="dialog-top"><div><p className="eyebrow">{timetableMode ? 'TIMETABLE SETUP' : targetModule?.name ?? 'YOUR LIBRARY'}</p><h2 id="upload-title">{heading}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><p className="dialog-description">{timetableMode ? 'Choose a PDF or image of your weekly schedule.' : 'Upload one file to your private library. It is backed up only after processing completes.'}</p><div className="upload-file-field"><input ref={fileInputRef} className="upload-file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,.xlsx" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState('idle'); setError('') }}/><button className="choose-file-button" type="button" onClick={() => fileInputRef.current?.click()}><Icon name="upload" size={16}/> Choose file</button>{file && <p className="selected-file" title={file.name}><b>{file.name}</b><span>{fileSize}</span></p>}<small className="upload-file-hint">PDF, PNG, JPG, WebP, DOCX, PPTX, XLSX · up to 50 MB</small></div>{!timetableMode && <div className="upload-fields"><Dropdown label="Module" value={moduleId} options={moduleOptions} disabled={Boolean(module)} onChange={(next) => { setModuleId(next); const selected = availableModules.find((item) => item.id === next); setSection(selected?.sections[0] ?? 'Lectures'); setSelectedFolderId(''); setPart('series') }}/><Dropdown label="Type" value={section} options={sectionOptions} onChange={(next) => { setSection(next); setSelectedFolderId(''); setPart('series') }}/><Dropdown label="Folder" value={targetFolderId} options={folderOptions} onChange={setSelectedFolderId}/>{section === 'TD' && <Dropdown label="Series / Solution" value={part} options={[{ value: 'series', label: 'Series' }, { value: 'solution', label: 'Solution' }]} onChange={(value) => setPart(value as DocumentPart)}/>}</div>}{state === 'uploading' && <p>Uploading… {progress}%</p>}{state === 'processing' && <p>Checking storage and confirming backup…</p>}{state === 'done' && <p className="local-info"><span className="sync-dot"/> Saved to your library</p>}{error && <p className="auth-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="quiet-button" onClick={onClose} disabled={busy}>Cancel</button>{state === 'done' ? <button className="primary-button" onClick={onClose}>Done</button> : <button className="primary-button" disabled={!file || busy} onClick={() => void startUpload()}>{state === 'failed' ? 'Retry upload' : busy ? 'Please wait…' : 'Upload'}<Icon name="arrow" size={15}/></button>}</div>{draggingFile && <div className="upload-drag-overlay" aria-live="polite"><span><Icon name="upload" size={28}/><b>Drag your file here</b><small>Drop to choose a file</small></span></div>}</section></div>
 }
 
+function ProfilePage() {
+  const { user, profile, profileLoading, profileError, refreshProfile } = useAuth()
+  const [tab, setTab] = useState<'profile' | 'account'>('profile')
+  const [name, setName] = useState(profile?.full_name ?? '')
+  const [avatarFile, setAvatarFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [bannerBusy, setBannerBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [avatarPreview, setAvatarPreview] = useState('')
+  const [bannerUrl, setBannerUrl] = useState(String(user?.user_metadata.banner_url ?? ''))
+  const displayName = name || profile?.full_name || String(user?.user_metadata.full_name ?? user?.email ?? 'Account')
+  const initials = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'A'
+  useEffect(() => { if (profile?.full_name) setName(profile.full_name) }, [profile?.full_name])
+  useEffect(() => { setBannerUrl(String(user?.user_metadata.banner_url ?? '')) }, [user?.id, user?.user_metadata.banner_url])
+  async function uploadAsset(file: File, kind: 'avatar' | 'banner') {
+    if (!user) return ''
+    const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
+    const path = `${user.id}/${kind}.${extension}`
+    const { data, error: uploadError } = await supabase.storage.from('avatars').upload(path, file, { upsert: true, contentType: file.type })
+    if (uploadError) throw uploadError
+    return `${supabase.storage.from('avatars').getPublicUrl(data.path).data.publicUrl}?v=${Date.now()}`
+  }
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!user || !name.trim()) return
+    setBusy(true); setError(''); setMessage('')
+    try {
+      const avatarUrl = avatarFile ? await uploadAsset(avatarFile, 'avatar') : profile?.avatar_url ?? null
+      const { error: updateError } = await supabase.from('profiles').upsert({ id: user.id, email: user.email, full_name: name.trim(), avatar_url: avatarUrl, auth_provider: user.app_metadata.provider ?? 'email', profile_completed: true, updated_at: new Date().toISOString() }, { onConflict: 'id' })
+      if (updateError) throw updateError
+      await refreshProfile(); setAvatarFile(null); setAvatarPreview(''); setMessage('Profile saved.')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save your profile.') }
+    finally { setBusy(false) }
+  }
+  async function saveBanner(file?: File) {
+    if (!file || !user) return
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 5 * 1024 * 1024) { setError('Choose a PNG, JPG, or WebP image smaller than 5 MB.'); return }
+    setBannerBusy(true); setError(''); setMessage('')
+    try {
+      const url = await uploadAsset(file, 'banner')
+      const { error: metadataError } = await supabase.auth.updateUser({ data: { banner_url: url } })
+      if (metadataError) throw metadataError
+      setBannerUrl(url); setMessage('Banner saved.')
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save your banner.') }
+    finally { setBannerBusy(false) }
+  }
+  if (profileLoading) return <div className="empty-state">Loading profile…</div>
+  return <><div className="breadcrumbs"><Link to="/">Home</Link><span>/</span><span>Profile</span></div><SectionHeading eyebrow="YOUR ACCOUNT" title="Profile" description="Manage your profile and account details."/><div className="profile-tabs" role="tablist" aria-label="Profile pages"><button role="tab" aria-selected={tab === 'profile'} className={tab === 'profile' ? 'selected' : ''} onClick={() => setTab('profile')}>Profile</button><button role="tab" aria-selected={tab === 'account'} className={tab === 'account' ? 'selected' : ''} onClick={() => setTab('account')}>Account</button></div>{(error || profileError) && <p className="auth-error" role="alert">{error || profileError}</p>}{message && <p className="profile-success" role="status">{message}</p>}{tab === 'profile' ? <section className="profile-page-card"><div className="profile-banner" style={bannerUrl ? { backgroundImage: `url(${bannerUrl})` } : undefined}><label className="profile-banner-action">{bannerBusy ? 'Uploading…' : 'Change banner'}<input type="file" accept="image/png,image/jpeg,image/webp" disabled={bannerBusy} onChange={(event) => void saveBanner(event.target.files?.[0])}/></label></div><form className="profile-edit-form" onSubmit={(event) => void saveProfile(event)}><div className="profile-avatar-row"><div className="profile-large-avatar">{avatarPreview || profile?.avatar_url ? <img src={avatarPreview || profile?.avatar_url || ''} alt="Profile avatar"/> : initials}</div><label className="quiet-button profile-avatar-action">Change profile picture<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { const file = event.target.files?.[0]; if (!file) return; if (file.size > 5 * 1024 * 1024) { setError('Choose an image smaller than 5 MB.'); return } setAvatarFile(file); setAvatarPreview(URL.createObjectURL(file)); setError('') }}/></label></div><label className="profile-input-label">Full name<input value={name} maxLength={120} onChange={(event) => setName(event.target.value)} required/></label><div className="profile-readonly-row"><span>Email</span><b>{user?.email ?? profile?.email ?? '—'}</b><small>{user?.email_confirmed_at ? 'Verified' : 'Not verified'}</small></div><button className="primary-button" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button></form></section> : <div className="profile-account-grid"><section className="profile-account-card"><p className="eyebrow">SIGN-IN METHOD</p><h2>{profile?.auth_provider ?? user?.app_metadata.provider ?? 'Email'}</h2><p>Your account uses the sign-in method shown above.</p></section><section className="profile-account-card"><p className="eyebrow">PASSWORD</p><h2>Manage password</h2><p>Request a secure password reset link for your email address.</p><Link className="quiet-button" to="/auth/forgot">Reset password</Link></section><section className="profile-account-card"><p className="eyebrow">SESSION</p><h2>Signed in</h2><p>{user?.email}</p><button className="quiet-button" onClick={() => void supabase.auth.signOut()}>Sign out</button></section></div>}</>
+}
+
 function NotFound() { return <div className="not-found"><span className="empty-symbol">404</span><h1>That page isn’t here.</h1><p>Choose a module or head back to your library.</p><Link to="/library" className="primary-button">Open my library <Icon name="arrow" size={15}/></Link></div> }
 
 function RoutedApp() {
@@ -470,7 +522,7 @@ function RoutedApp() {
   if (!user) return <Routes><Route path="/auth/signup" element={<AuthScreen mode="signup"/>}/><Route path="/auth/forgot" element={<AuthScreen mode="forgot"/>}/><Route path="/auth/reset" element={<RecoveryScreen/>}/><Route path="/auth/callback" element={<AuthScreen mode="login"/>}/><Route path="*" element={<AuthScreen mode="login"/>}/></Routes>
   if (authRoute) return <Navigate to="/" replace/>
   const savedModules = user ? getWorkspaceModules(userKey(modulesKey, user.id), []) : undefined
-  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/timetable" element={<TimetablePage data={timetableData}/>}/><Route path="/onboarding/timetable" element={timetableData.loading ? <main className="auth-page">Loading…</main> : timetableData.error ? <main className="auth-page"><p>{timetableData.error}</p><button onClick={() => void timetableData.reload()}>Retry</button></main> : <TimetableSetup onConfirm={confirmWorkspace} existingModules={savedModules} existingSessions={timetableData.sessions}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
+  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/profile" element={<ProfilePage/>}/><Route path="/timetable" element={<TimetablePage data={timetableData}/>}/><Route path="/onboarding/timetable" element={timetableData.loading ? <main className="auth-page">Loading…</main> : timetableData.error ? <main className="auth-page"><p>{timetableData.error}</p><button onClick={() => void timetableData.reload()}>Retry</button></main> : <TimetableSetup onConfirm={confirmWorkspace} existingModules={savedModules} existingSessions={timetableData.sessions}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
 }
 
 function App() { return <BrowserRouter><AuthProvider><RoutedApp/></AuthProvider></BrowserRouter> }

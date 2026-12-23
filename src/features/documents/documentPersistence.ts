@@ -2,8 +2,8 @@ import { supabase } from '../../lib/supabase'
 import type { StudyDocument } from '../../data/library'
 
 export type DocumentPart = 'series' | 'solution'
-export type StoredDocument = StudyDocument & { part: DocumentPart; mimeType: string; sizeBytes: number; status: 'ready' }
-type DocumentRow = { id: string; name: string; module_id: string; section: string; folder_id: string; part: DocumentPart | null; mime_type: string; size_bytes: number; created_at: string; updated_at: string }
+export type StoredDocument = StudyDocument & { part: DocumentPart; customTitle: string | null; fileName: string; createdAt: string; mimeType: string; sizeBytes: number; status: 'ready' }
+type DocumentRow = { id: string; name: string; title: string | null; module_id: string; section: string; folder_id: string; part: DocumentPart | null; mime_type: string; size_bytes: number; created_at: string; updated_at: string }
 export type StoredFolder = { id: string; user_id: string; module_id: string; section: string; number: number; label: string; folder_id: string }
 const changedEvent = 'academic-documents-changed'
 const foldersChangedEvent = 'academic-folders-changed'
@@ -31,9 +31,9 @@ export async function listDocuments(userId: string): Promise<StoredDocument[]> {
   const pending = inFlight.get(userId)
   if (pending) return pending
   const request = (async () => {
-    const { data, error } = await supabase.from('documents').select('id,name,module_id,section,folder_id,part,mime_type,size_bytes,created_at,updated_at').eq('user_id', userId).eq('status', 'ready').order('updated_at', { ascending: false })
+    const { data, error } = await supabase.from('documents').select('id,name,title,module_id,section,folder_id,part,mime_type,size_bytes,created_at,updated_at').eq('user_id', userId).eq('status', 'ready').order('updated_at', { ascending: false })
     if (error) throw error
-    const result: StoredDocument[] = (data ?? []).map((row: DocumentRow) => ({ id: row.id, title: row.name, moduleId: row.module_id, section: row.section, folderId: row.folder_id, part: row.part === 'solution' ? 'solution' : 'series', kind: row.mime_type.startsWith('image/') ? 'Photo set' : 'PDF', updated: new Date(row.updated_at || row.created_at).toLocaleDateString(), pages: 0, description: '', mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), status: 'ready' }))
+    const result: StoredDocument[] = (data ?? []).map((row: DocumentRow) => ({ id: row.id, title: row.title ?? '', customTitle: row.title, fileName: row.name, createdAt: row.created_at, moduleId: row.module_id, section: row.section, folderId: row.folder_id, part: row.part === 'solution' ? 'solution' : 'series', kind: row.mime_type.startsWith('image/') ? 'Photo set' : 'PDF', updated: new Date(row.updated_at || row.created_at).toLocaleDateString(), pages: 0, description: '', mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), status: 'ready' }))
     cache.set(userId, result)
     return result
   })()
@@ -71,10 +71,9 @@ export async function documentDownloadUrl(documentId: string): Promise<string> {
   if (typeof data.downloadUrl !== 'string') throw new Error('The download link was not returned.')
   return data.downloadUrl
 }
-export async function renameDocument(documentId: string, name: string) {
-  const cleanName = name.trim().slice(0, 180)
-  if (!cleanName) throw new Error('Enter a document name.')
-  const { error } = await supabase.from('documents').update({ name: cleanName }).eq('id', documentId)
+export async function renameDocument(documentId: string, name: string | null) {
+  const cleanName = name?.trim().slice(0, 180) || null
+  const { error } = await supabase.from('documents').update({ title: cleanName }).eq('id', documentId)
   if (error) throw error
   notifyDocumentsChanged()
 }

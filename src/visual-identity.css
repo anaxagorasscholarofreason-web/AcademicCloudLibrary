@@ -313,6 +313,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .upload-drag-overlay > span { display: grid; justify-items: center; gap: 12px; padding: 20px; }
 .upload-drag-overlay b { font-size: clamp(20px, 5vw, 28px); }
 .upload-drag-overlay small { color: var(--identity-gray); font-size: 12px; }
+.document-header h1 { display: flex; align-items: center; gap: 10px; }
+.rename-file-icon { display: inline-grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 1px solid var(--identity-line-strong); border-radius: 10px; background: transparent; color: var(--identity-gray); cursor: pointer; }
+.rename-file-icon:hover { background: var(--identity-muted-surface); color: var(--identity-white); }
+.inline-title-editor { display: flex; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
+.inline-title-editor input { min-width: 140px; max-width: 100%; min-height: 42px; padding: 0 12px; border: 1px solid var(--identity-line-strong); border-radius: 11px; background: var(--identity-muted-surface); color: var(--identity-white); font: inherit; font-size: 22px; font-weight: 700; }
+.inline-title-editor .quiet-button { min-height: 36px; }
 @media (max-width: 520px) {
   .modal-backdrop { place-items: center; padding: 12px; }
   .upload-dialog { width: 100%; max-height: calc(100dvh - 24px); padding: 20px; border-radius: 17px; }

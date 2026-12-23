@@ -13,6 +13,8 @@ Deno.serve(async (request) => {
     const moduleId = typeof input.moduleId === 'string' ? input.moduleId : ''
     const section = typeof input.section === 'string' ? input.section : ''
     const folderId = typeof input.folderId === 'string' ? input.folderId : ''
+    const part = section === 'TD' ? (input.part === undefined ? 'series' : input.part) : 'series'
+    if (part !== 'series' && part !== 'solution') return json({ error: 'Choose Series or Solution.' }, 400)
     if (!fileName || !allowedMimeTypes.has(mimeType)) return json({ error: 'Unsupported file type. Choose PDF, PNG, JPG, WebP, DOCX, PPTX, or XLSX.' }, 415)
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > maxDocumentBytes) return json({ error: 'File size must be between 1 byte and 50 MB.' }, 413)
     if (!targetFolderIsValid(moduleId, section, folderId)) return json({ error: 'Choose a valid module section folder.' }, 400)
@@ -30,7 +32,7 @@ Deno.serve(async (request) => {
 
     const documentId = crypto.randomUUID()
     const key = `users/${user.id}/${documentId}/${fileName}`
-    const { error: insertError } = await db.from('documents').insert({ id: documentId, user_id: user.id, module_id: moduleId, section, folder_id: folderId, name: fileName, mime_type: mimeType, size_bytes: sizeBytes, r2_key: key, status: 'pending' })
+    const { error: insertError } = await db.from('documents').insert({ id: documentId, user_id: user.id, module_id: moduleId, section, folder_id: folderId, part, name: fileName, mime_type: mimeType, size_bytes: sizeBytes, r2_key: key, status: 'pending' })
     if (insertError) throw new Error('Could not create the document upload record.')
     const config = r2Config()
     const uploadUrl = await presign('PUT', objectUrl(config.endpoint, config.bucket, key), 300, { 'content-type': mimeType })

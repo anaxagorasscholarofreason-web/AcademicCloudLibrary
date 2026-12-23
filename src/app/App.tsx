@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { documents, modules } from '../data/library'
@@ -279,6 +279,55 @@ function SearchPage() {
   return <><div className="breadcrumbs"><Link to="/">Home</Link><span>/</span><span>Search</span></div><SectionHeading eyebrow="LIBRARY SEARCH" title="Search results" description={query ? <>Showing matches for <strong className="query-emphasis">“{query}”</strong></> : 'Search your documents by name, module, or topic.'}/><p className="result-count">{results.length} {results.length === 1 ? 'document' : 'documents'} found</p>{results.length ? <div className="document-list">{results.map((document) => <DocumentRow key={document.id} document={document}/>)}</div> : <div className="empty-state"><span className="empty-symbol">⌕</span><h3>No matches yet</h3><p>Try a module name, topic, or a few different words.</p></div>}<p className="search-note">Search matches document names, modules, and sections.</p></>
 }
 
+type DropdownOption = { value: string; label: string }
+function Dropdown({ label, value, options, disabled = false, onChange }: { label: string; value: string; options: DropdownOption[]; disabled?: boolean; onChange: (value: string) => void }) {
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(0)
+  const [position, setPosition] = useState<{ top: number; left: number; width: number } | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuId = useId()
+  const selectedIndex = Math.max(0, options.findIndex((option) => option.value === value))
+  const selected = options[selectedIndex]
+  const menuTop = (rect: DOMRect) => {
+    const menuHeight = Math.min(options.length * 40 + 8, 248)
+    return rect.bottom + menuHeight + 6 <= window.innerHeight ? rect.bottom + 6 : Math.max(8, rect.top - menuHeight - 6)
+  }
+  function showMenu() {
+    if (disabled) return
+    const rect = triggerRef.current?.getBoundingClientRect()
+    if (rect) setPosition({ top: menuTop(rect), left: rect.left, width: rect.width })
+    setActive(selectedIndex)
+    setOpen(true)
+  }
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => { if (!rootRef.current?.contains(event.target as Node) && !menuRef.current?.contains(event.target as Node)) setOpen(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); triggerRef.current?.focus() } }
+    const reposition = () => { const rect = triggerRef.current?.getBoundingClientRect(); if (rect) setPosition({ top: menuTop(rect), left: rect.left, width: rect.width }) }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('resize', reposition)
+    window.addEventListener('scroll', reposition, true)
+    menuRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); window.removeEventListener('resize', reposition); window.removeEventListener('scroll', reposition, true) }
+  }, [open, active])
+  function keyDown(event: React.KeyboardEvent<HTMLButtonElement | HTMLDivElement>) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      if (!open) { showMenu(); return }
+      setActive((current) => (current + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length)
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (!open) showMenu()
+      else { onChange(options[active]?.value ?? value); setOpen(false); triggerRef.current?.focus() }
+    } else if (event.key === 'Home' && open) { event.preventDefault(); setActive(0) }
+    else if (event.key === 'End' && open) { event.preventDefault(); setActive(Math.max(0, options.length - 1)) }
+  }
+  return <div className="upload-field" ref={rootRef}><span className="upload-field-label" id={`${menuId}-label`}>{label}</span><button ref={triggerRef} type="button" className="upload-dropdown-trigger" disabled={disabled || options.length === 0} aria-labelledby={`${menuId}-label`} aria-haspopup="listbox" aria-expanded={open} aria-controls={menuId} onClick={() => open ? setOpen(false) : showMenu()} onKeyDown={keyDown}><span>{selected?.label ?? 'No options'}</span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="m5 7.5 5 5 5-5"/></svg></button>{open && position && <div ref={menuRef} id={menuId} className="upload-dropdown-menu" role="listbox" aria-labelledby={`${menuId}-label`} style={{ position: 'fixed', top: position.top, left: position.left, width: position.width }} onKeyDown={keyDown}>{options.map((option, index) => <button type="button" key={option.value} data-index={index} role="option" aria-selected={value === option.value} className={`upload-dropdown-option ${index === active ? 'active' : ''}`} onMouseEnter={() => setActive(index)} onClick={() => { onChange(option.value); setOpen(false); triggerRef.current?.focus() }}>{option.label}</button>)}</div>}</div>
+}
+
 function UploadDialog({ module, section: initialSection, initialFolderId, timetableMode, onClose }: { module?: Module; section?: string; initialFolderId?: string; timetableMode?: boolean; onClose: () => void }) {
   const { user } = useAuth()
   const availableModules = getWorkspaceModules(user ? userKey(modulesKey, user.id) : modulesKey)
@@ -324,7 +373,24 @@ function UploadDialog({ module, section: initialSection, initialFolderId, timeta
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Upload failed. Please retry.'); setState('failed') }
   }
   const busy = state === 'uploading' || state === 'processing'
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}><section className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><div className="dialog-top"><div><p className="eyebrow">{timetableMode ? 'TIMETABLE SETUP' : targetModule?.name ?? 'YOUR LIBRARY'}</p><h2 id="upload-title">{heading}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><p className="dialog-description">{timetableMode ? 'Choose a PDF or image of your weekly schedule.' : 'Upload one file to your private library. It is backed up only after processing completes.'}</p>{!timetableMode && <><label>Module <select disabled={Boolean(module)} value={moduleId} onChange={(event) => { setModuleId(event.target.value); const next = availableModules.find((item) => item.id === event.target.value); setSection(next?.sections[0] ?? 'Lectures') }}>{availableModules.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Section <select value={section} onChange={(event) => { setSection(event.target.value); setSelectedFolderId('') }}>{(targetModule?.sections ?? []).map((item) => <option key={item}>{item}</option>)}</select></label><label>Folder <select value={targetFolderId} onChange={(event) => setSelectedFolderId(event.target.value)}>{sectionFolders.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label></>}<label className="dropzone"><input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,.xlsx" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState('idle'); setError('') }}/><span className="drop-icon"><Icon name="upload" size={20}/></span><b>{file?.name || 'Choose a file'}</b><small>PDF, PNG, JPG, WebP, DOCX, PPTX, XLSX · up to 50 MB</small><span className="browse-button">Browse files</span></label>{state === 'uploading' && <p>Uploading… {progress}%</p>}{state === 'processing' && <p>Checking storage and confirming backup…</p>}{state === 'done' && <p className="local-info"><span className="sync-dot"/> Saved to your library</p>}{error && <p className="auth-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="quiet-button" onClick={onClose} disabled={busy}>Cancel</button>{state === 'done' ? <button className="primary-button" onClick={onClose}>Done</button> : <button className="primary-button" disabled={!file || busy} onClick={() => void startUpload()}>{state === 'failed' ? 'Retry upload' : busy ? 'Please wait…' : 'Upload'}<Icon name="arrow" size={15}/></button>}</div></section></div>
+  const [draggingFile, setDraggingFile] = useState(false)
+  const dragDepth = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (busy) { dragDepth.current = 0; setDraggingFile(false); return }
+    const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    const enter = (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); dragDepth.current += 1; setDraggingFile(true) }
+    const over = (event: DragEvent) => { if (hasFiles(event)) event.preventDefault() }
+    const leave = (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); dragDepth.current = Math.max(0, dragDepth.current - 1); if (dragDepth.current === 0 && (event.clientX <= 0 || event.clientY <= 0 || event.clientX >= window.innerWidth || event.clientY >= window.innerHeight)) setDraggingFile(false) }
+    const drop = (event: DragEvent) => { if (!hasFiles(event)) return; event.preventDefault(); dragDepth.current = 0; setDraggingFile(false); const dropped = event.dataTransfer?.files?.[0]; if (dropped) { setFile(dropped); setState('idle'); setError('') } }
+    window.addEventListener('dragenter', enter, true); window.addEventListener('dragover', over, true); window.addEventListener('dragleave', leave, true); window.addEventListener('drop', drop, true)
+    return () => { window.removeEventListener('dragenter', enter, true); window.removeEventListener('dragover', over, true); window.removeEventListener('dragleave', leave, true); window.removeEventListener('drop', drop, true) }
+  }, [busy])
+  const fileSize = file ? file.size < 1024 * 1024 ? `${(file.size / 1024).toFixed(1)} KB` : `${(file.size / (1024 * 1024)).toFixed(1)} MB` : ''
+  const moduleOptions = availableModules.map((item) => ({ value: item.id, label: item.name }))
+  const sectionOptions = (targetModule?.sections ?? []).map((item) => ({ value: item, label: item }))
+  const folderOptions = sectionFolders.map((item) => ({ value: item.id, label: item.label }))
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose() }}><section className="upload-dialog" role="dialog" aria-modal="true" aria-labelledby="upload-title"><div className="dialog-top"><div><p className="eyebrow">{timetableMode ? 'TIMETABLE SETUP' : targetModule?.name ?? 'YOUR LIBRARY'}</p><h2 id="upload-title">{heading}</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div><p className="dialog-description">{timetableMode ? 'Choose a PDF or image of your weekly schedule.' : 'Upload one file to your private library. It is backed up only after processing completes.'}</p><div className="upload-file-field"><input ref={fileInputRef} className="upload-file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.pptx,.xlsx" onChange={(event) => { setFile(event.target.files?.[0] ?? null); setState('idle'); setError('') }}/><button className="choose-file-button" type="button" onClick={() => fileInputRef.current?.click()}><Icon name="upload" size={16}/> Choose file</button>{file && <p className="selected-file" title={file.name}><b>{file.name}</b><span>{fileSize}</span></p>}<small className="upload-file-hint">PDF, PNG, JPG, WebP, DOCX, PPTX, XLSX · up to 50 MB</small></div>{!timetableMode && <div className="upload-fields"><Dropdown label="Module" value={moduleId} options={moduleOptions} disabled={Boolean(module)} onChange={(next) => { setModuleId(next); const selected = availableModules.find((item) => item.id === next); setSection(selected?.sections[0] ?? 'Lectures'); setSelectedFolderId('') }}/><Dropdown label="Type" value={section} options={sectionOptions} onChange={(next) => { setSection(next); setSelectedFolderId('') }}/><Dropdown label="Folder" value={targetFolderId} options={folderOptions} onChange={setSelectedFolderId}/></div>}{state === 'uploading' && <p>Uploading… {progress}%</p>}{state === 'processing' && <p>Checking storage and confirming backup…</p>}{state === 'done' && <p className="local-info"><span className="sync-dot"/> Saved to your library</p>}{error && <p className="auth-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="quiet-button" onClick={onClose} disabled={busy}>Cancel</button>{state === 'done' ? <button className="primary-button" onClick={onClose}>Done</button> : <button className="primary-button" disabled={!file || busy} onClick={() => void startUpload()}>{state === 'failed' ? 'Retry upload' : busy ? 'Please wait…' : 'Upload'}<Icon name="arrow" size={15}/></button>}</div>{draggingFile && <div className="upload-drag-overlay" aria-live="polite"><span><Icon name="upload" size={28}/><b>Drag your file here</b><small>Drop to choose a file</small></span></div>}</section></div>
 }
 
 function NotFound() { return <div className="not-found"><span className="empty-symbol">404</span><h1>That page isn’t here.</h1><p>Choose a module or head back to your library.</p><Link to="/library" className="primary-button">Open my library <Icon name="arrow" size={15}/></Link></div> }

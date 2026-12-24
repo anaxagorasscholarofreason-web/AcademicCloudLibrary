@@ -370,5 +370,6 @@
   "classes_one": "{{count}} cours",
   "classes_other": "{{count}} cours",
   "moduleCount_one": "{{count}} module",
-  "moduleCount_other": "{{count}} modules"
+  "moduleCount_other": "{{count}} modules",
+  "Toggle sidebar": "Afficher ou masquer la barre latérale"
 }

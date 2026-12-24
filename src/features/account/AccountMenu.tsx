@@ -6,7 +6,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthContext'
 import { supabase } from '../../lib/supabase'
 
-export function AccountMenu({ placement }: { placement: 'up' | 'down' }) {
+export function AccountMenu({ placement, enabled = true }: { placement: 'up' | 'down'; enabled?: boolean }) {
   const { user, profile } = useAuth()
   const [open, setOpen] = useState(false)
   const [languages, setLanguages] = useState(false)
@@ -14,9 +14,9 @@ export function AccountMenu({ placement }: { placement: 'up' | 'down' }) {
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const location = useLocation()
-  const name = profile?.full_name || user?.email || 'Account'
+  const name = profile?.full_name?.trim() || tr("Account")
   const initials = name.split(/\s+/).slice(0, 2).map(s => s[0]?.toUpperCase()).join('')
-  useEffect(() => { setOpen(false); setLanguages(false) }, [location])
+  useEffect(() => { setOpen(false); setLanguages(false) }, [location, enabled])
   useEffect(() => {
     if (!open) return
     const outside = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) { setOpen(false); setLanguages(false) } }
@@ -28,9 +28,9 @@ export function AccountMenu({ placement }: { placement: 'up' | 'down' }) {
   const avatar = profile?.avatar_url ? <img src={profile.avatar_url} alt="" /> : initials
   return <div className={'account-menu-root ' + placement} ref={root}>
     <button ref={trigger} type="button" className={placement === 'up' ? 'profile profile-link' : 'avatar avatar-small profile-avatar-link'} aria-label={tr("Account menu")} aria-expanded={open} aria-controls={open ? 'account-popover-' + placement : undefined} onClick={() => { setOpen(!open); setLanguages(false) }}>
-      {placement === 'up' ? <><span className="avatar">{avatar}</span><span><b>{name}</b><small>{user?.email}</small></span><span className="profile-more">···</span></> : avatar}
+      {placement === 'up' ? <><span className="avatar">{avatar}</span><span className="account-name"><b>{name}</b></span><span className="profile-more">···</span></> : avatar}
     </button>
-    {open && <div id={'account-popover-' + placement} className="account-popover">
+    {open && enabled && <div id={'account-popover-' + placement} className="account-popover">
       <div className="account-email">{user?.email}</div>
       <Link onClick={() => { setOpen(false); setLanguages(false) }} to="/profile">{tr("Profile")}</Link>
       <button type="button" aria-expanded={languages} onClick={() => setLanguages(!languages)}>{tr("Language")} <span>›</span></button>

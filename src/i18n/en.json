@@ -370,5 +370,6 @@
   "classes_one": "{{count}} class",
   "classes_other": "{{count}} classes",
   "moduleCount_one": "{{count}} module",
-  "moduleCount_other": "{{count}} modules"
+  "moduleCount_other": "{{count}} modules",
+  "Toggle sidebar": "Toggle sidebar"
 }

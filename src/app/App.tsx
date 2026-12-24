@@ -107,13 +107,22 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
   const location = useLocation()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
+  const [sidebarOpen, setSidebarOpen] = useState(() => {
+    try { return localStorage.getItem('sidebar-open') !== 'false' }
+    catch { return true }
+  })
+  function toggleSidebar() {
+    const next = !sidebarOpen
+    setSidebarOpen(next)
+    try { localStorage.setItem('sidebar-open', String(next)) } catch { /* Storage may be unavailable. */ }
+  }
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (query.trim()) navigate(`/search?q=${encodeURIComponent(query.trim())}`)
   }
   return (
-    <div className="app-frame">
-      <aside className="sidebar">
+    <div className={'app-frame' + (sidebarOpen ? '' : ' sidebar-closed')}>
+      <aside id="app-sidebar" className="sidebar" inert={!sidebarOpen} aria-hidden={!sidebarOpen}>
         <Link to="/" className="brand"><span className="brand-mark">A</span><span>{tr("Study Library")}</span></Link>
         <div className="sidebar-label">{tr("WORKSPACE")}</div>
         <nav className="side-nav" aria-label={tr("Main navigation")}>
@@ -125,10 +134,13 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
         <nav className="module-nav" aria-label={tr("Your modules")}>
           {getWorkspaceModules(storageKey).map((module) => <NavLink key={module.id} to={`/module/${module.id}`}><span className="module-dot"/><span>{module.name}</span></NavLink>)}
         </nav>
-        <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> {tr("Prototype mode")}</div><AccountMenu placement="up"/></div>
+        <div className="sidebar-bottom"><div className="sync-note"><span className="sync-dot"/> {tr("Prototype mode")}</div><AccountMenu placement="up" enabled={sidebarOpen}/></div>
       </aside>
       <div className="main-column">
         <header className="topbar">
+          <button type="button" className="sidebar-toggle" aria-label={tr("Toggle sidebar")} aria-expanded={sidebarOpen} aria-controls="app-sidebar" onClick={toggleSidebar}>
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+          </button>
           <div className="mobile-brand"><span className="brand-mark">A</span><b>{tr("Study Library")}</b></div>
           <form className="search-box" onSubmit={submitSearch}>
             <Icon name="search" size={17}/><input aria-label={tr("Search your library")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("Search your library...")}/><kbd>↵</kbd>

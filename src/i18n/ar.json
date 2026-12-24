@@ -386,5 +386,6 @@
   "moduleCount_two": "وحدتان",
   "moduleCount_few": "{{count}} وحدات",
   "moduleCount_many": "{{count}} وحدةً",
-  "moduleCount_other": "{{count}} وحدة"
+  "moduleCount_other": "{{count}} وحدة",
+  "Toggle sidebar": "إظهار أو إخفاء الشريط الجانبي"
 }

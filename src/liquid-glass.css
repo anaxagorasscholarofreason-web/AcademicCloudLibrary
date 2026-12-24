@@ -101,3 +101,101 @@ body {
   .topbar, .sidebar, .mobile-nav, .upload-dialog { background: var(--glass-solid); }
   .modal-backdrop { background: rgb(0 0 0 / 75%); }
 }
+
+/* The desktop sidebar stays flush with the viewport. */
+.sidebar,
+[dir="rtl"] .sidebar {
+  inset: auto;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: 0;
+  overflow: visible;
+  transform: translateX(0);
+  visibility: visible;
+  transition: transform 200ms ease, visibility 0s;
+}
+
+.main-column,
+[dir="rtl"] .main-column {
+  margin-left: 0;
+  margin-right: 0;
+  margin-inline-start: var(--glass-sidebar-width);
+  transition: margin-inline-start 200ms ease;
+}
+
+.sidebar-closed .sidebar {
+  transform: translateX(-100%);
+  visibility: hidden;
+  transition: transform 200ms ease, visibility 0s linear 200ms;
+}
+
+[dir="rtl"] .sidebar-closed .sidebar { transform: translateX(100%); }
+
+.sidebar-closed .main-column,
+[dir="rtl"] .sidebar-closed .main-column { margin-inline-start: 0; }
+
+.sidebar-toggle {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 11px;
+  background: rgb(255 255 255 / 5%);
+  color: inherit;
+  cursor: pointer;
+}
+
+.topbar { gap: 16px; }
+.topbar .search-box { margin-inline-end: auto; }
+
+.account-menu-root.up > .profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: start;
+}
+
+.account-menu-root.up .account-name { min-width: 0; flex: 1 1 auto; }
+.account-menu-root.up .account-name b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-menu-root.up .avatar,
+.account-menu-root.up .profile-more { flex-shrink: 0; }
+.account-menu-root.up .profile-more { margin-left: 0; margin-right: 0; margin-inline-start: auto; }
+
+.account-menu-root.up .account-popover,
+[dir="rtl"] .account-menu-root.up .account-popover {
+  left: auto;
+  right: auto;
+  inset-inline: 0;
+  width: 100%;
+  max-height: min(440px, calc(100dvh - 150px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.account-menu-root.up .account-popover a,
+.account-menu-root.up .account-popover button { text-align: start; }
+.account-menu-root.up .account-popover button { gap: 6px; }
+
+@media (max-width: 760px) {
+  .sidebar-toggle { display: none; }
+  .main-column,
+  [dir="rtl"] .main-column,
+  .sidebar-closed .main-column,
+  [dir="rtl"] .sidebar-closed .main-column { margin-inline-start: 0; }
+  .topbar { gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, [dir="rtl"] .sidebar,
+  .sidebar-closed .sidebar, [dir="rtl"] .sidebar-closed .sidebar,
+  .main-column, [dir="rtl"] .main-column { transition: none; }
+}

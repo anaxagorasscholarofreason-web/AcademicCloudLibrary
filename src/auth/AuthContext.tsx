@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from '../lib/supabase'
 
-export type UserProfile = { id: string; full_name: string; avatar_url: string | null; email: string | null; auth_provider: string; profile_completed: boolean }
+export type UserProfile = { id: string; full_name: string; avatar_url: string | null; email: string | null; auth_provider: string; profile_completed: boolean; username: string | null; bio: string | null; banner_url: string | null; socials: Partial<Record<'Instagram' | 'Telegram' | 'Facebook' | 'Discord', string>> }
 type AuthValue = { user: User | null; session: Session | null; profile: UserProfile | null; profileLoading: boolean; profileError: string; refreshProfile: () => Promise<void>; loading: boolean; configured: boolean }
 const AuthContext = createContext<AuthValue>({ user: null, session: null, profile: null, profileLoading: false, profileError: '', refreshProfile: async () => {}, loading: true, configured: false })
 const useAuth = () => useContext(AuthContext)
@@ -21,7 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const request = ++profileRequest.current
     if (!userId) { setProfile(null); return }
     setProfileLoading(true); setProfileError('')
-    const { data, error } = await supabase.from('profiles').select('id,full_name,avatar_url,email,auth_provider,profile_completed').eq('id', userId).maybeSingle()
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
     if (request !== profileRequest.current) return
     if (error) { setProfileError(error.message); setProfile(null) }
     else setProfile(data as UserProfile | null)

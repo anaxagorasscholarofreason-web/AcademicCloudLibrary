@@ -33,7 +33,7 @@ export async function listDocuments(userId: string): Promise<StoredDocument[]> {
   const request = (async () => {
     const { data, error } = await supabase.from('documents').select('id,name,title,module_id,section,folder_id,part,mime_type,size_bytes,created_at,updated_at').eq('user_id', userId).eq('status', 'ready').order('updated_at', { ascending: false })
     if (error) throw error
-    const result: StoredDocument[] = (data ?? []).map((row: DocumentRow) => ({ id: row.id, title: row.title ?? '', customTitle: row.title, fileName: row.name, createdAt: row.created_at, moduleId: row.module_id, section: row.section, folderId: row.folder_id, part: row.part === 'solution' ? 'solution' : 'series', kind: row.mime_type.startsWith('image/') ? 'Photo set' : 'PDF', updated: new Date(row.updated_at || row.created_at).toLocaleDateString(), pages: 0, description: '', mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), status: 'ready' }))
+    const result: StoredDocument[] = (data ?? []).map((row: DocumentRow) => ({ id: row.id, title: row.title ?? '', customTitle: row.title, fileName: row.name, createdAt: row.created_at, moduleId: row.module_id, section: row.section, folderId: row.folder_id, part: row.part === 'solution' ? 'solution' : 'series', kind: row.mime_type.startsWith('image/') ? 'Photo set' : 'PDF', updated: row.updated_at || row.created_at, pages: 0, description: '', mimeType: row.mime_type, sizeBytes: Number(row.size_bytes), status: 'ready' }))
     cache.set(userId, result)
     return result
   })()

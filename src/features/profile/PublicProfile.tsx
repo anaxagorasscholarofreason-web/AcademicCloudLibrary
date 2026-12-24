@@ -1,3 +1,4 @@
+import { FolderPreview } from '../folders/FolderPreview'
 import { tr } from '../../i18n'
 import { Camera, Send, Globe, MessageCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -122,8 +123,8 @@ export function PublicProfilePage({ own = false }: { own?: boolean }) {
       </>}
       {error && <p role="alert">{error}</p>}
       <h2>{tr("Library")}</h2><div className="module-grid">{modules.map(m => owner
-        ? <Link className="module-card" key={m.id} to={'/module/' + m.id}><h3>{m.name}</h3><p>{counts[m.id] || 0} documents</p></Link>
-        : <div className="module-card" key={m.id}><h3>{m.name}</h3></div>)}</div>
+        ? <Link className="folder-preview-card" key={m.id} title={m.name} aria-label={m.name} to={'/module/' + m.id}><FolderPreview name={m.name} detail={tr("documents", { count: counts[m.id] || 0 })}/></Link>
+        : <div className="folder-preview-card" key={m.id} title={m.name} aria-label={m.name}><FolderPreview name={m.name}/></div>)}</div>
     </div>
   </section>
 }

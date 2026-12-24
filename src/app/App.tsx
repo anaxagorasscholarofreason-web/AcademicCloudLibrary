@@ -1,4 +1,4 @@
-import folderPreview from '../assets/folder-preview.png'
+import { FolderPreview } from '../features/folders/FolderPreview'
 import { tr, formatDate } from '../i18n'
 import { AccountMenu, SettingsPage } from '../features/account/AccountMenu'
 import { OwnProfile, PublicProfilePage } from '../features/profile/PublicProfile'
@@ -154,9 +154,8 @@ function SectionHeading({ eyebrow, title, description, action }: { eyebrow?: str
 function ModuleCard({ module }: { module: Module }) {
   const docs = useUserDocuments().documents
   const count = docs.filter((document) => document.moduleId === module.id).length
-  return <Link to={`/module/${module.id}`} className="module-card">
-    <div className="module-card-top"><span className="module-symbol">{module.symbol}</span><span className="card-arrow"><Icon name="arrow" size={16}/></span></div>
-    <div className="module-card-copy"><h3>{module.name}</h3><p>{tr("documents", { count })} <span>·</span> {tr("sections", { count: module.sections.length })}</p></div>
+  return <Link to={`/module/${module.id}`} className="folder-preview-card" title={module.name} aria-label={module.name}>
+    <FolderPreview name={module.name} detail={tr("documents", { count }) + ' · ' + tr("sections", { count: module.sections.length })}/>
   </Link>
 }
 
@@ -199,9 +198,7 @@ function LibraryPage() {
 function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
   const { user } = useAuth()
   const { documents: userDocuments } = useUserDocuments()
-  const characters = Array.from(folder.label)
-  const previewName = characters.length > 10 ? characters.slice(0, 9).join('') + '....' : folder.label
-  return <div className="folder-card-wrap"><Link className="folder-card" title={folder.label} aria-label={folder.label} to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-art" aria-hidden="true"><img src={folderPreview} alt=""/><b>{previewName}</b></span><span className="folder-copy"><small>{getFolderDetail(folder.id, userDocuments)}</small></span></Link>{user && !folder.id.endsWith('-01') && <button className="quiet-button" onClick={() => { const value = window.prompt(tr("Rename folder"), folder.label); if (value) void renameFolder(folder.id, value).catch(() => {}) }}>{tr("Rename")}</button>}</div>
+  return <div className="folder-card-wrap"><Link className="folder-card folder-preview-card" title={folder.label} aria-label={folder.label} to={`/module/${module.id}/folder/${folder.id}`}><FolderPreview name={folder.label} detail={getFolderDetail(folder.id, userDocuments)}/></Link>{user && !folder.id.endsWith('-01') && <button className="quiet-button" onClick={() => { const value = window.prompt(tr("Rename folder"), folder.label); if (value) void renameFolder(folder.id, value).catch(() => {}) }}>{tr("Rename")}</button>}</div>
 }
 
 function ModulePage() {

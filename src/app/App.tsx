@@ -1,3 +1,4 @@
+import folderPreview from '../assets/folder-preview.png'
 import { tr, formatDate } from '../i18n'
 import { AccountMenu, SettingsPage } from '../features/account/AccountMenu'
 import { OwnProfile, PublicProfilePage } from '../features/profile/PublicProfile'
@@ -198,8 +199,9 @@ function LibraryPage() {
 function FolderCard({ folder, module }: { folder: Folder; module: Module }) {
   const { user } = useAuth()
   const { documents: userDocuments } = useUserDocuments()
-  const symbol = folder.kind === 'chapter' ? '▤' : folder.kind === 'series' ? '≋' : '⌁'
-  return <div className="folder-card-wrap"><Link className="folder-card" to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-icon">{symbol}</span><span className="folder-copy"><b>{folder.label}</b><small>{getFolderDetail(folder.id, userDocuments)}</small></span><Icon name="arrow" size={15}/></Link>{user && !folder.id.endsWith('-01') && <button className="quiet-button" onClick={() => { const value = window.prompt(tr("Rename folder"), folder.label); if (value) void renameFolder(folder.id, value).catch(() => {}) }}>{tr("Rename")}</button>}</div>
+  const characters = Array.from(folder.label)
+  const previewName = characters.length > 10 ? characters.slice(0, 9).join('') + '....' : folder.label
+  return <div className="folder-card-wrap"><Link className="folder-card" title={folder.label} aria-label={folder.label} to={`/module/${module.id}/folder/${folder.id}`}><span className="folder-art" aria-hidden="true"><img src={folderPreview} alt=""/><b>{previewName}</b></span><span className="folder-copy"><small>{getFolderDetail(folder.id, userDocuments)}</small></span></Link>{user && !folder.id.endsWith('-01') && <button className="quiet-button" onClick={() => { const value = window.prompt(tr("Rename folder"), folder.label); if (value) void renameFolder(folder.id, value).catch(() => {}) }}>{tr("Rename")}</button>}</div>
 }
 
 function ModulePage() {

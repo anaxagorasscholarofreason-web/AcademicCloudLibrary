@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles.css'
 import './visual-identity.css'
+import './liquid-glass.css'
 import App from './app/App'
 
 function LocalizedApp() {

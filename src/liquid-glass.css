@@ -1,0 +1,103 @@
+:root {
+  --glass-surface: rgb(20 20 20 / 72%);
+  --glass-solid: #181818;
+  --glass-border: rgb(255 255 255 / 14%);
+  --glass-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 8px 28px rgb(0 0 0 / 28%);
+  --glass-sidebar-width: 258px;
+  --glass-gutter: 12px;
+}
+
+body {
+  background-color: #0a0a0a;
+  background-image:
+    radial-gradient(ellipse at 12% 8%, rgb(255 255 255 / 8%), transparent 43%),
+    radial-gradient(ellipse at 88% 28%, rgb(255 255 255 / 6%), transparent 42%),
+    radial-gradient(ellipse at 38% 96%, rgb(255 255 255 / 5%), transparent 40%);
+  background-attachment: fixed;
+}
+
+.topbar,
+.sidebar,
+.mobile-nav {
+  background: var(--glass-surface);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+
+.sidebar,
+[dir="rtl"] .sidebar {
+  inset: auto;
+  inset-block: var(--glass-gutter);
+  inset-inline-start: var(--glass-gutter);
+  width: var(--glass-sidebar-width);
+  border-radius: 22px;
+  overflow: visible;
+}
+
+.main-column,
+[dir="rtl"] .main-column {
+  margin-left: 0;
+  margin-right: 0;
+  margin-inline-start: calc(var(--glass-sidebar-width) + 2 * var(--glass-gutter));
+}
+
+.topbar {
+  border-block-start: 0;
+  border-inline: 0;
+}
+
+/* Keep the dialog free of filters and transforms so fixed dropdowns retain
+   the viewport as their containing block. */
+.modal-backdrop {
+  background: rgb(0 0 0 / 45%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+.upload-dialog {
+  background: rgb(25 25 25 / 82%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-shadow), 0 24px 80px rgb(0 0 0 / 45%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  transform: none;
+  animation: none;
+}
+
+@media (max-width: 1100px) {
+  :root { --glass-sidebar-width: 230px; }
+}
+
+@media (max-width: 760px) {
+  .main-column,
+  [dir="rtl"] .main-column {
+    margin-inline-start: 0;
+    padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mobile-nav {
+    inset: auto;
+    inset-inline: var(--glass-gutter);
+    inset-block-end: calc(var(--glass-gutter) + env(safe-area-inset-bottom, 0px));
+    height: 68px;
+    border-radius: 999px;
+    padding-inline: 8px;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar, .sidebar, .mobile-nav, .upload-dialog { background: var(--glass-solid); }
+  .modal-backdrop { background: rgb(0 0 0 / 70%); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .topbar, .sidebar, .mobile-nav, .modal-backdrop, .upload-dialog {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .topbar, .sidebar, .mobile-nav, .upload-dialog { background: var(--glass-solid); }
+  .modal-backdrop { background: rgb(0 0 0 / 75%); }
+}

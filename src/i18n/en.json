@@ -380,6 +380,11 @@
   "Google": "Google",
   "Email and password": "Email and password",
   "Delete account": "Delete account",
-  "Account deletion is unavailable": "Account deletion is unavailable",
-  "Password settings are unavailable": "Password settings are unavailable"
+  "Set password": "Set password",
+  "Change password": "Change password",
+  "Old password": "Old password",
+  "Your old password is incorrect.": "Your old password is incorrect.",
+  "Password saved.": "Password saved.",
+  "This permanently deletes your account and files. Type DELETE to confirm.": "This permanently deletes your account and files. Type DELETE to confirm.",
+  "Could not delete your account. Please try again.": "Could not delete your account. Please try again."
 }

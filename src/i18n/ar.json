@@ -396,6 +396,11 @@
   "Google": "Google",
   "Email and password": "البريد وكلمة المرور",
   "Delete account": "حذف الحساب",
-  "Account deletion is unavailable": "حذف الحساب غير متاح",
-  "Password settings are unavailable": "إعدادات كلمة المرور غير متاحة"
+  "Set password": "تعيين كلمة المرور",
+  "Change password": "تغيير كلمة المرور",
+  "Old password": "كلمة المرور القديمة",
+  "Your old password is incorrect.": "كلمة المرور القديمة غير صحيحة.",
+  "Password saved.": "تم حفظ كلمة المرور.",
+  "This permanently deletes your account and files. Type DELETE to confirm.": "سيؤدي هذا إلى حذف حسابك وملفاتك نهائيًا. اكتب DELETE للتأكيد.",
+  "Could not delete your account. Please try again.": "تعذّر حذف حسابك. حاول مرة أخرى."
 }

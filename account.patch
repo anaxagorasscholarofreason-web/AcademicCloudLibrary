@@ -1,0 +1,281 @@
+diff --git a/src/features/settings/DeleteAccount.tsx b/src/features/settings/DeleteAccount.tsx
+new file mode 100644
+index 0000000..6a5bec8
+--- /dev/null
++++ b/src/features/settings/DeleteAccount.tsx
+@@ -0,0 +1,35 @@
++import { useState } from 'react'
++import { useAuth } from '../../auth/AuthContext'
++import { supabase } from '../../lib/supabase'
++import { tr } from '../../i18n'
++
++export function DeleteAccount() {
++  const { user } = useAuth()
++  const [open, setOpen] = useState(false)
++  const [text, setText] = useState('')
++  const [busy, setBusy] = useState(false)
++  const [error, setError] = useState('')
++
++  async function remove() {
++    if (!user || text !== 'DELETE') return
++    setBusy(true); setError('')
++    const { data, error: failure } = await supabase.functions.invoke('delete-account', { body: { confirm: 'DELETE' } })
++    if (failure || !data?.deleted) { setError('Could not delete your account. Please try again.'); setBusy(false); return }
++    try {
++      Object.keys(localStorage).filter(key => key.includes(user.id)).forEach(key => localStorage.removeItem(key))
++    } catch { /* Storage may be unavailable. */ }
++    await supabase.auth.signOut({ scope: 'local' })
++    location.replace('/auth/login')
++  }
++
++  if (!open) return <button type="button" className="danger-button" onClick={() => setOpen(true)}>{tr('Delete account')}</button>
++  return <div className="delete-confirm" role="group" aria-label={tr('Delete account')}>
++    <p>{tr('This permanently deletes your account and files. Type DELETE to confirm.')}</p>
++    <input aria-label="DELETE" dir="ltr" autoFocus autoComplete="off" value={text} onChange={event => setText(event.target.value)}/>
++    <div>
++      <button type="button" className="danger-button" disabled={busy || text !== 'DELETE'} onClick={() => void remove()}>{busy ? tr('Please wait…') : tr('Delete account')}</button>
++      <button type="button" className="quiet-button" disabled={busy} onClick={() => { setOpen(false); setText(''); setError('') }}>{tr('Cancel')}</button>
++    </div>
++    {error && <p role="alert">{tr(error)}</p>}
++  </div>
++}
+diff --git a/src/features/settings/PasswordSettings.tsx b/src/features/settings/PasswordSettings.tsx
+new file mode 100644
+index 0000000..a8b71b5
+--- /dev/null
++++ b/src/features/settings/PasswordSettings.tsx
+@@ -0,0 +1,67 @@
++import { useEffect, useState } from 'react'
++import type { FormEvent } from 'react'
++import { createClient } from '@supabase/supabase-js'
++import { useAuth } from '../../auth/AuthContext'
++import { supabase } from '../../lib/supabase'
++import { tr } from '../../i18n'
++
++// Checks the old password without touching the current session.
++async function checkPassword(email: string, password: string) {
++  const checker = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY,
++    { auth: { persistSession: false, autoRefreshToken: false, storageKey: 'password-check' } })
++  const { error } = await checker.auth.signInWithPassword({ email, password })
++  if (!error) await checker.auth.signOut({ scope: 'local' })
++  return error
++}
++
++export function PasswordSettings() {
++  const { user } = useAuth()
++  const [hasPassword, setHasPassword] = useState<boolean | null>(null)
++  const [error, setError] = useState('')
++  const [message, setMessage] = useState('')
++  const [busy, setBusy] = useState(false)
++
++  useEffect(() => {
++    let active = true
++    void supabase.rpc('has_password').then(({ data, error: failure }) => {
++      if (!active) return
++      if (failure) setError(failure.message)
++      else setHasPassword(Boolean(data))
++    })
++    return () => { active = false }
++  }, [user?.id])
++
++  async function submit(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault()
++    const form = event.currentTarget
++    const data = new FormData(form)
++    const next = String(data.get('new') ?? '')
++    setError(''); setMessage('')
++    if (next.length < 8) { setError('Use a password with at least 8 characters.'); return }
++    if (next !== data.get('confirm')) { setError('Those passwords do not match.'); return }
++    setBusy(true)
++    try {
++      if (hasPassword) {
++        if (!user?.email) return
++        const failure = await checkPassword(user.email, String(data.get('old') ?? ''))
++        if (failure) { setError(failure.code === 'invalid_credentials' ? 'Your old password is incorrect.' : failure.message); return }
++      }
++      const { error: failure } = await supabase.auth.updateUser({ password: next })
++      if (failure) { setError(failure.message); return }
++      form.reset(); setHasPassword(true); setMessage('Password saved.')
++    } finally { setBusy(false) }
++  }
++
++  const title = hasPassword === false ? 'Set password' : 'Change password'
++  return <section className="settings-editor"><h1>{tr('Security')}</h1>
++    {hasPassword !== null && <form onSubmit={event => void submit(event)}>
++      <h2>{tr(title)}</h2>
++      {hasPassword && <label>{tr('Old password')}<input name="old" type="password" autoComplete="current-password" required/></label>}
++      <label>{tr('New password')}<input name="new" type="password" autoComplete="new-password" required minLength={8}/></label>
++      <label>{tr('Confirm password')}<input name="confirm" type="password" autoComplete="new-password" required minLength={8}/></label>
++      <button className="primary-button" disabled={busy}>{busy ? tr('Saving…') : tr(title)}</button>
++    </form>}
++    {error && <p role="alert">{tr(error)}</p>}
++    {message && <p role="status">{tr(message)}</p>}
++  </section>
++}
+diff --git a/src/features/settings/SettingsShell.tsx b/src/features/settings/SettingsShell.tsx
+index 1cee0fb..1e4c672 100644
+--- a/src/features/settings/SettingsShell.tsx
++++ b/src/features/settings/SettingsShell.tsx
+@@ -7,6 +7,8 @@ import { tr } from '../../i18n'
+ import { BrandMark } from '../../components/BrandMark'
+ import { LanguageMenu } from '../account/LanguageMenu'
+ import { ProfileSettings } from './ProfileSettings'
++import { PasswordSettings } from './PasswordSettings'
++import { DeleteAccount } from './DeleteAccount'
+ 
+ function GeneralSettings() {
+   const { user, profile } = useAuth()
+@@ -24,8 +26,7 @@ function GeneralSettings() {
+     <div className="settings-field"><span>{tr('Language')}</span><LanguageMenu/></div>
+     <div className="settings-actions">
+       <button type="button" className="danger-button" onClick={() => void signOut()}>{tr('Sign out')}</button>
+-      <button type="button" className="danger-button" disabled title={tr('Account deletion is unavailable')}>{tr('Delete account')}</button>
+-      <p>{tr('Account deletion is unavailable')}</p>
++      <DeleteAccount/>
+     </div>
+     {error && <p role="alert">{error}</p>}
+   </section>
+@@ -46,7 +47,7 @@ export function SettingsShell() {
+       <Route path="/settings" element={<Navigate to="/settings/general" replace/>}/>
+       <Route path="/settings/general" element={<GeneralSettings/>}/>
+       <Route path="/settings/profile" element={<ProfileSettings/>}/>
+-      <Route path="/settings/security" element={<section><h1>{tr('Security')}</h1><p>{tr('Password settings are unavailable')}</p></section>}/>
++      <Route path="/settings/security" element={<PasswordSettings/>}/>
+       <Route path="*" element={<Navigate to="/settings/general" replace/>}/>
+     </Routes></main>
+   </div>
+diff --git a/src/i18n/ar.json b/src/i18n/ar.json
+index 1da060b..ec6a19c 100644
+--- a/src/i18n/ar.json
++++ b/src/i18n/ar.json
+@@ -396,6 +396,11 @@
+   "Google": "Google",
+   "Email and password": "البريد وكلمة المرور",
+   "Delete account": "حذف الحساب",
+-  "Account deletion is unavailable": "حذف الحساب غير متاح",
+-  "Password settings are unavailable": "إعدادات كلمة المرور غير متاحة"
++  "Set password": "تعيين كلمة المرور",
++  "Change password": "تغيير كلمة المرور",
++  "Old password": "كلمة المرور القديمة",
++  "Your old password is incorrect.": "كلمة المرور القديمة غير صحيحة.",
++  "Password saved.": "تم حفظ كلمة المرور.",
++  "This permanently deletes your account and files. Type DELETE to confirm.": "سيؤدي هذا إلى حذف حسابك وملفاتك نهائيًا. اكتب DELETE للتأكيد.",
++  "Could not delete your account. Please try again.": "تعذّر حذف حسابك. حاول مرة أخرى."
+ }
+diff --git a/src/i18n/en.json b/src/i18n/en.json
+index e26a4d0..d6188a3 100644
+--- a/src/i18n/en.json
++++ b/src/i18n/en.json
+@@ -380,6 +380,11 @@
+   "Google": "Google",
+   "Email and password": "Email and password",
+   "Delete account": "Delete account",
+-  "Account deletion is unavailable": "Account deletion is unavailable",
+-  "Password settings are unavailable": "Password settings are unavailable"
++  "Set password": "Set password",
++  "Change password": "Change password",
++  "Old password": "Old password",
++  "Your old password is incorrect.": "Your old password is incorrect.",
++  "Password saved.": "Password saved.",
++  "This permanently deletes your account and files. Type DELETE to confirm.": "This permanently deletes your account and files. Type DELETE to confirm.",
++  "Could not delete your account. Please try again.": "Could not delete your account. Please try again."
+ }
+diff --git a/src/i18n/fr.json b/src/i18n/fr.json
+index 2bfe9d7..745e36d 100644
+--- a/src/i18n/fr.json
++++ b/src/i18n/fr.json
+@@ -380,6 +380,11 @@
+   "Google": "Google",
+   "Email and password": "E-mail et mot de passe",
+   "Delete account": "Supprimer le compte",
+-  "Account deletion is unavailable": "La suppression du compte est indisponible",
+-  "Password settings are unavailable": "Les paramètres du mot de passe sont indisponibles"
++  "Set password": "Définir un mot de passe",
++  "Change password": "Changer le mot de passe",
++  "Old password": "Ancien mot de passe",
++  "Your old password is incorrect.": "Votre ancien mot de passe est incorrect.",
++  "Password saved.": "Mot de passe enregistré.",
++  "This permanently deletes your account and files. Type DELETE to confirm.": "Cette action supprime définitivement votre compte et vos fichiers. Saisissez DELETE pour confirmer.",
++  "Could not delete your account. Please try again.": "Impossible de supprimer votre compte. Veuillez réessayer."
+ }
+diff --git a/src/liquid-glass.css b/src/liquid-glass.css
+index caa664b..eacf3e9 100644
+--- a/src/liquid-glass.css
++++ b/src/liquid-glass.css
+@@ -266,3 +266,7 @@ body {
+ }
+ 
+ .brand-mark { color: #fff; background: #202020; border: 1px solid rgb(255 255 255 / 18%); }
++
++.delete-confirm { display: grid; gap: 10px; flex-basis: 100%; }
++.delete-confirm input { padding: 11px; border: 1px solid #b84545; border-radius: 10px; background: #202020; color: inherit; }
++.delete-confirm > div { display: flex; flex-wrap: wrap; gap: 10px; }
+diff --git a/supabase/functions/delete-account/index.ts b/supabase/functions/delete-account/index.ts
+new file mode 100644
+index 0000000..0390126
+--- /dev/null
++++ b/supabase/functions/delete-account/index.ts
+@@ -0,0 +1,48 @@
++import { authenticatedUser, json, options, serviceClient, signedR2Request } from '../_shared/documents.ts'
++
++const pageSize = 1000
++
++Deno.serve(async (request) => {
++  if (request.method === 'OPTIONS') return options(request)!
++  try {
++    if (request.method !== 'POST') return json({ error: 'Use POST.' }, 405)
++    // The user id comes only from the verified token, never from the request body.
++    const user = await authenticatedUser(request)
++    if (!user) return json({ error: 'Authentication is required.' }, 401)
++    const body = await request.json().catch(() => null)
++    if (body?.confirm !== 'DELETE') return json({ error: 'Confirmation is required.' }, 400)
++    const db = serviceClient()
++
++    // 1. R2 files. Rows stay until the user is deleted, so a retry finds them again.
++    for (let from = 0; ; from += pageSize) {
++      const { data, error } = await db.from('documents').select('id,r2_key')
++        .eq('user_id', user.id).order('id').range(from, from + pageSize - 1)
++      if (error) throw new Error('Could not list documents.')
++      for (let i = 0; i < data.length; i += 20) {
++        await Promise.all(data.slice(i, i + 20).map(async ({ r2_key }) => {
++          const response = await signedR2Request('DELETE', r2_key)
++          if (!response.ok && response.status !== 404) throw new Error('Could not delete a stored file.')
++        }))
++      }
++      if (data.length < pageSize) break
++    }
++
++    // 2. Avatars and banners.
++    const avatars = db.storage.from('avatars')
++    for (;;) {
++      const { data, error } = await avatars.list(user.id, { limit: pageSize })
++      if (error) throw new Error('Could not list profile images.')
++      if (!data.length) break
++      const { data: removed, error: removeError } = await avatars.remove(data.map(file => `${user.id}/${file.name}`))
++      if (removeError || !removed?.length) throw new Error('Could not delete profile images.')
++    }
++
++    // 3. The account. Database rows cascade from auth.users.
++    const { error } = await db.auth.admin.deleteUser(user.id)
++    if (error) throw new Error('Could not delete the account.')
++    return json({ deleted: true })
++  } catch (error) {
++    console.error('[delete-account] failed', error instanceof Error ? error.message : 'Unknown error')
++    return json({ error: 'Something went wrong. Please try again.' }, 500)
++  }
++})
+diff --git a/supabase/migrations/202612250001_has_password.sql b/supabase/migrations/202612250001_has_password.sql
+new file mode 100644
+index 0000000..89e25de
+--- /dev/null
++++ b/supabase/migrations/202612250001_has_password.sql
+@@ -0,0 +1,9 @@
++-- True when the signed-in user has a password (Google-only users do not).
++-- Returns only a boolean for the caller's own account.
++create or replace function public.has_password()
++returns boolean language sql stable security definer set search_path = '' as $$
++  select coalesce((select encrypted_password <> '' from auth.users where id = auth.uid()), false)
++$$;
++
++revoke all on function public.has_password() from public, anon;
++grant execute on function public.has_password() to authenticated;

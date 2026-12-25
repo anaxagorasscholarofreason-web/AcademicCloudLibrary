@@ -7,6 +7,8 @@ import { tr } from '../../i18n'
 import { BrandMark } from '../../components/BrandMark'
 import { LanguageMenu } from '../account/LanguageMenu'
 import { ProfileSettings } from './ProfileSettings'
+import { PasswordSettings } from './PasswordSettings'
+import { DeleteAccount } from './DeleteAccount'
 
 function GeneralSettings() {
   const { user, profile } = useAuth()
@@ -24,8 +26,7 @@ function GeneralSettings() {
     <div className="settings-field"><span>{tr('Language')}</span><LanguageMenu/></div>
     <div className="settings-actions">
       <button type="button" className="danger-button" onClick={() => void signOut()}>{tr('Sign out')}</button>
-      <button type="button" className="danger-button" disabled title={tr('Account deletion is unavailable')}>{tr('Delete account')}</button>
-      <p>{tr('Account deletion is unavailable')}</p>
+      <DeleteAccount/>
     </div>
     {error && <p role="alert">{error}</p>}
   </section>
@@ -46,7 +47,7 @@ export function SettingsShell() {
       <Route path="/settings" element={<Navigate to="/settings/general" replace/>}/>
       <Route path="/settings/general" element={<GeneralSettings/>}/>
       <Route path="/settings/profile" element={<ProfileSettings/>}/>
-      <Route path="/settings/security" element={<section><h1>{tr('Security')}</h1><p>{tr('Password settings are unavailable')}</p></section>}/>
+      <Route path="/settings/security" element={<PasswordSettings/>}/>
       <Route path="*" element={<Navigate to="/settings/general" replace/>}/>
     </Routes></main>
   </div>

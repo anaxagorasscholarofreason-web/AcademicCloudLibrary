@@ -380,6 +380,11 @@
   "Google": "Google",
   "Email and password": "E-mail et mot de passe",
   "Delete account": "Supprimer le compte",
-  "Account deletion is unavailable": "La suppression du compte est indisponible",
-  "Password settings are unavailable": "Les paramètres du mot de passe sont indisponibles"
+  "Set password": "Définir un mot de passe",
+  "Change password": "Changer le mot de passe",
+  "Old password": "Ancien mot de passe",
+  "Your old password is incorrect.": "Votre ancien mot de passe est incorrect.",
+  "Password saved.": "Mot de passe enregistré.",
+  "This permanently deletes your account and files. Type DELETE to confirm.": "Cette action supprime définitivement votre compte et vos fichiers. Saisissez DELETE pour confirmer.",
+  "Could not delete your account. Please try again.": "Impossible de supprimer votre compte. Veuillez réessayer."
 }

@@ -266,3 +266,7 @@ body {
 }
 
 .brand-mark { color: #fff; background: #202020; border: 1px solid rgb(255 255 255 / 18%); }
+
+.delete-confirm { display: grid; gap: 10px; flex-basis: 100%; }
+.delete-confirm input { padding: 11px; border: 1px solid #b84545; border-radius: 10px; background: #202020; color: inherit; }
+.delete-confirm > div { display: flex; flex-wrap: wrap; gap: 10px; }

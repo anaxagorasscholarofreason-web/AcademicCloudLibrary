@@ -371,5 +371,15 @@
   "classes_other": "{{count}} classes",
   "moduleCount_one": "{{count}} module",
   "moduleCount_other": "{{count}} modules",
-  "Toggle sidebar": "Toggle sidebar"
+  "Toggle sidebar": "Toggle sidebar",
+  "General": "General",
+  "Security": "Security",
+  "Back to library": "Back to library",
+  "Login method": "Login method",
+  "Google and email and password": "Google and email and password",
+  "Google": "Google",
+  "Email and password": "Email and password",
+  "Delete account": "Delete account",
+  "Account deletion is unavailable": "Account deletion is unavailable",
+  "Password settings are unavailable": "Password settings are unavailable"
 }

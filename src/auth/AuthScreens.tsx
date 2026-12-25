@@ -1,3 +1,4 @@
+import { BrandMark } from '../components/BrandMark'
 import { tr } from '../i18n'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -37,7 +38,7 @@ export function AuthScreen({ mode }: { mode: 'login' | 'signup' | 'forgot' }) {
     if (oauthError) { setError(oauthError.message); setBusy(false) }
   }
   const title = mode === 'signup' ? 'Create your account' : mode === 'forgot' ? 'Reset your password' : 'Welcome back'
-  return <main className="auth-page"><section className="auth-card"><Link className="brand auth-brand" to="/"><span className="brand-mark">A</span><span>{tr("Study Library")}</span></Link><h1>{tr(title)}</h1><p className="auth-subtitle">{mode === 'forgot' ? tr("We’ll email you a secure recovery link.") : tr("Your study space, ready when you are.")}</p>
+  return <main className="auth-page"><section className="auth-card"><Link className="brand auth-brand" to="/"><BrandMark/><span>{tr("Study Library")}</span></Link><h1>{tr(title)}</h1><p className="auth-subtitle">{mode === 'forgot' ? tr("We’ll email you a secure recovery link.") : tr("Your study space, ready when you are.")}</p>
     {!configured && <p className="auth-alert">{tr("Add your Supabase project URL and publishable key to {{file}}, then restart the dev server.", { file: ".env" })}</p>}
     {mode !== 'forgot' && <button className="google-button" disabled={!configured || busy} onClick={() => void google()}>{tr("Continue with Google")}</button>}
     {mode !== 'forgot' && <div className="auth-divider"><span>{tr("or continue with email")}</span></div>}

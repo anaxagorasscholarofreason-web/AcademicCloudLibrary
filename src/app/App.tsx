@@ -1,6 +1,8 @@
+import { BrandMark } from '../components/BrandMark'
 import { FolderPreview } from '../features/folders/FolderPreview'
 import { tr, formatDate } from '../i18n'
-import { AccountMenu, SettingsPage } from '../features/account/AccountMenu'
+import { AccountMenu } from '../features/account/AccountMenu'
+import { SettingsShell } from '../features/settings/SettingsShell'
 import { OwnProfile, PublicProfilePage } from '../features/profile/PublicProfile'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -123,7 +125,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
   return (
     <div className={'app-frame' + (sidebarOpen ? '' : ' sidebar-closed')}>
       <aside id="app-sidebar" className="sidebar" inert={!sidebarOpen} aria-hidden={!sidebarOpen}>
-        <Link to="/" className="brand"><span className="brand-mark">A</span><span>{tr("Study Library")}</span></Link>
+        <Link to="/" className="brand"><BrandMark/><span>{tr("Study Library")}</span></Link>
         <div className="sidebar-label">{tr("WORKSPACE")}</div>
         <nav className="side-nav" aria-label={tr("Main navigation")}>
           <NavLink end to="/"><Icon name="home"/><span>{tr("Home")}</span></NavLink>
@@ -141,7 +143,7 @@ function AppFrame({ children, onUpload }: { children: React.ReactNode; onUpload:
           <button type="button" className="sidebar-toggle" aria-label={tr("Toggle sidebar")} aria-expanded={sidebarOpen} aria-controls="app-sidebar" onClick={toggleSidebar}>
             <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
           </button>
-          <div className="mobile-brand"><span className="brand-mark">A</span><b>{tr("Study Library")}</b></div>
+          <div className="mobile-brand"><BrandMark/><b>{tr("Study Library")}</b></div>
           <form className="search-box" onSubmit={submitSearch}>
             <Icon name="search" size={17}/><input aria-label={tr("Search your library")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("Search your library...")}/><kbd>↵</kbd>
           </form>
@@ -482,8 +484,9 @@ function RoutedApp() {
   if (!user) return <Routes><Route path="/auth/signup" element={<AuthScreen mode="signup"/>}/><Route path="/auth/forgot" element={<AuthScreen mode="forgot"/>}/><Route path="/auth/reset" element={<RecoveryScreen/>}/><Route path="/auth/callback" element={<AuthScreen mode="login"/>}/><Route path="*" element={<AuthScreen mode="login"/>}/></Routes>
   if (location.pathname === '/auth/reset') return <RecoveryScreen/>
   if (authRoute) return <Navigate to="/" replace/>
+  if (location.pathname === '/settings' || location.pathname.startsWith('/settings/')) return <SettingsShell/>
   const savedModules = user ? getWorkspaceModules(userKey(modulesKey, user.id), []) : undefined
-  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/profile" element={<OwnProfile/>}/><Route path="/u/:username" element={<PublicProfilePage/>}/><Route path="/settings" element={<SettingsPage/>}/><Route path="/help" element={<section><h1>{tr("Help")}</h1></section>}/><Route path="/timetable" element={<TimetablePage data={timetableData}/>}/><Route path="/onboarding/timetable" element={timetableData.loading ? <main className="auth-page">{tr("Loading…")}</main> : timetableData.error ? <main className="auth-page"><p>{timetableData.error}</p><button onClick={() => void timetableData.reload()}>{tr("Retry")}</button></main> : <TimetableSetup onConfirm={confirmWorkspace} existingModules={savedModules} existingSessions={timetableData.sessions}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
+  return <><AppFrame onUpload={() => setUploadOpen(true)}><Routes><Route path="/" element={<HomePage/>}/><Route path="/library" element={<LibraryPage/>}/><Route path="/module/:moduleId" element={<ModulePage/>}/><Route path="/module/:moduleId/folder/:folderId" element={<FolderPage/>}/><Route path="/document/:documentId" element={<DocumentPage/>}/><Route path="/profile" element={<OwnProfile/>}/><Route path="/u/:username" element={<PublicProfilePage/>}/><Route path="/help" element={<section><h1>{tr("Help")}</h1></section>}/><Route path="/timetable" element={<TimetablePage data={timetableData}/>}/><Route path="/onboarding/timetable" element={timetableData.loading ? <main className="auth-page">{tr("Loading…")}</main> : timetableData.error ? <main className="auth-page"><p>{timetableData.error}</p><button onClick={() => void timetableData.reload()}>{tr("Retry")}</button></main> : <TimetableSetup onConfirm={confirmWorkspace} existingModules={savedModules} existingSessions={timetableData.sessions}/>}/><Route path="/search" element={<SearchPage/>}/><Route path="*" element={<NotFound/>}/></Routes></AppFrame>{uploadOpen && <UploadDialog onClose={() => setUploadOpen(false)}/>}</>
 }
 
 function App() { return <BrowserRouter><AuthProvider><RoutedApp/></AuthProvider></BrowserRouter> }

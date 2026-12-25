@@ -387,5 +387,15 @@
   "moduleCount_few": "{{count}} وحدات",
   "moduleCount_many": "{{count}} وحدةً",
   "moduleCount_other": "{{count}} وحدة",
-  "Toggle sidebar": "إظهار أو إخفاء الشريط الجانبي"
+  "Toggle sidebar": "إظهار أو إخفاء الشريط الجانبي",
+  "General": "عام",
+  "Security": "الأمان",
+  "Back to library": "العودة إلى المكتبة",
+  "Login method": "طريقة تسجيل الدخول",
+  "Google and email and password": "Google والبريد وكلمة المرور",
+  "Google": "Google",
+  "Email and password": "البريد وكلمة المرور",
+  "Delete account": "حذف الحساب",
+  "Account deletion is unavailable": "حذف الحساب غير متاح",
+  "Password settings are unavailable": "إعدادات كلمة المرور غير متاحة"
 }

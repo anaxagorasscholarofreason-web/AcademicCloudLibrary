@@ -371,5 +371,15 @@
   "classes_other": "{{count}} cours",
   "moduleCount_one": "{{count}} module",
   "moduleCount_other": "{{count}} modules",
-  "Toggle sidebar": "Afficher ou masquer la barre latérale"
+  "Toggle sidebar": "Afficher ou masquer la barre latérale",
+  "General": "Général",
+  "Security": "Sécurité",
+  "Back to library": "Retour à la bibliothèque",
+  "Login method": "Mode de connexion",
+  "Google and email and password": "Google et e-mail avec mot de passe",
+  "Google": "Google",
+  "Email and password": "E-mail et mot de passe",
+  "Delete account": "Supprimer le compte",
+  "Account deletion is unavailable": "La suppression du compte est indisponible",
+  "Password settings are unavailable": "Les paramètres du mot de passe sont indisponibles"
 }

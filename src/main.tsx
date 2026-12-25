@@ -6,6 +6,7 @@ import './styles.css'
 import './visual-identity.css'
 import './liquid-glass.css'
 import './safe-area.css'
+import './mobile-performance.css'
 import App from './app/App'
 
 function LocalizedApp() {

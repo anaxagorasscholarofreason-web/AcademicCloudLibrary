@@ -1,0 +1,47 @@
+/* Reduce compositing and repaint work on phones and coarse-pointer devices. */
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  *,
+  *::before,
+  *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background-attachment: scroll !important;
+    transition-property: transform, opacity !important;
+    animation: none !important;
+  }
+
+  .topbar,
+  .sidebar,
+  .mobile-nav,
+  .settings-sidebar {
+    background: #181818;
+    box-shadow: none;
+  }
+
+  .modal-backdrop { background: rgb(0 0 0 / 70%); }
+
+  .upload-dialog,
+  .schedule-dialog,
+  .class-edit-popover,
+  .account-popover,
+  .language-panel {
+    background: #202020;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  }
+
+  .folder-art img,
+  .folder-preview-card img,
+  .module-card,
+  .folder-card,
+  .document-row,
+  .class-card {
+    filter: none !important;
+    box-shadow: none;
+  }
+
+  .sidebar { transition: transform 180ms ease, visibility 0s !important; }
+  .sidebar-closed .sidebar {
+    transition: transform 180ms ease, visibility 0s linear 180ms !important;
+  }
+  .main-column { transition: none !important; }
+}

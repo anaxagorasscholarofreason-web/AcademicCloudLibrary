@@ -1,5 +1,9 @@
 {
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "/\\.well-known(?:/.*)?", "status": 404 },
+    { "src": "/icons/.*", "status": 404 },
+    { "src": "/manifest\\.webmanifest", "status": 404 },
+    { "src": "/.*", "dest": "/index.html" }
   ]
 }
